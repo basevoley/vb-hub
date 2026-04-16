@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -21,25 +22,24 @@ function translateError(message: string): string {
 }
 
 export default function RegistroPage() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setInfo('');
     setLoading(true);
     const supabase = createClient();
     const { error } = await supabase.auth.signUp({ email, password });
     if (error) {
       setError(translateError(error.message));
+      setLoading(false);
     } else {
-      setInfo('Cuenta creada. Ya puedes iniciar sesión.');
+      router.push('/onboarding');
     }
-    setLoading(false);
   };
 
   return (
@@ -78,7 +78,6 @@ export default function RegistroPage() {
           </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}
-          {info && <p className="text-sm text-green-600 dark:text-green-400">{info}</p>}
 
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? 'Creando cuenta…' : 'Registrarse'}

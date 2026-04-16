@@ -1,49 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import type { FmvCompeticion, FmvDivision, FmvGrupo, FmvClasificacion } from '@/services/fmv/types';
+import { useTeamCascade } from '@/hooks/useTeamCascade';
+import { CascadeSelects } from '@/components/team-cascade/CascadeSelects';
+import type { FmvCompeticion, FmvClasificacion } from '@/services/fmv/types';
 import { cn } from '@/lib/utils';
-
-type Status = 'idle' | 'loading' | 'error';
-
-function Select({
-  label,
-  value,
-  options,
-  status,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  options: { id: string; label: string }[];
-  status: Status;
-  onChange: (id: string) => void;
-  placeholder: string;
-}) {
-  const id = `select-${label.toLowerCase().replace(/\s+/g, '-')}`;
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        disabled={status === 'loading' || options.length === 0}
-        className="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-      >
-        <option value="">{status === 'loading' ? 'Cargando…' : placeholder}</option>
-        {options.map(o => (
-          <option key={o.id} value={o.id}>{o.label}</option>
-        ))}
-      </select>
-    </div>
-  );
-}
 
 interface Props {
   initialCompeticiones: FmvCompeticion[];
@@ -53,72 +16,12 @@ interface Props {
 
 export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSaved }: Props) {
   const router = useRouter();
-
-  const [competicionId, setCompeticionId] = useState('');
-  const [divisiones, setDivisiones] = useState<FmvDivision[]>([]);
-  const [divisionId, setDivisionId] = useState('');
-  const [divStatus, setDivStatus] = useState<Status>('idle');
-
-  // faseId is resolved automatically (Liga phase) — not shown to the user
-  const [faseId, setFaseId] = useState('');
-  const [grupoStatus, setGrupoStatus] = useState<Status>('idle');
-
-  const [grupos, setGrupos] = useState<FmvGrupo[]>([]);
-  const [grupoId, setGrupoId] = useState('');
-
-  const [clasificacion, setClasificacion] = useState<FmvClasificacion[]>([]);
-  const [clsStatus, setClsStatus] = useState<Status>('idle');
+  const cascade = useTeamCascade();
+  const { grupoId, clasificacion, clsStatus } = cascade;
 
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [savedTeamId, setSavedTeamId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
-
-  // Load divisiones when competicion changes
-  useEffect(() => {
-    if (!competicionId) { setDivisiones([]); setDivisionId(''); return; }
-    setDivStatus('loading');
-    setDivisiones([]); setDivisionId('');
-    setFaseId('');
-    setGrupos([]); setGrupoId('');
-    setClasificacion([]);
-    fetch(`/api/fmv/divisiones?competicionId=${competicionId}`)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(data => { setDivisiones(data); setDivStatus('idle'); })
-      .catch(() => setDivStatus('error'));
-  }, [competicionId]);
-
-  // When division changes: fetch fases, auto-pick Liga, then load grupos
-  useEffect(() => {
-    if (!divisionId) { setFaseId(''); setGrupos([]); setGrupoId(''); return; }
-    setGrupoStatus('loading');
-    setFaseId('');
-    setGrupos([]); setGrupoId('');
-    setClasificacion([]);
-
-    fetch(`/api/fmv/fases?divisionId=${divisionId}`)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((fases: { id: string; nombre: string }[]) => {
-        const liga = fases.find(f => f.nombre.toLowerCase().includes('liga')) ?? fases[0];
-        if (!liga) { setGrupoStatus('idle'); return; }
-        setFaseId(liga.id);
-        return fetch(`/api/fmv/grupos?faseId=${liga.id}`)
-          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-          .then(data => { setGrupos(data); setGrupoStatus('idle'); });
-      })
-      .catch(() => setGrupoStatus('error'));
-  }, [divisionId]);
-
-  // Load clasificacion when grupo changes
-  useEffect(() => {
-    if (!grupoId) { setClasificacion([]); return; }
-    setClsStatus('loading');
-    setClasificacion([]);
-    setSaved(null);
-    fetch(`/api/fmv/clasificacion?grupoId=${grupoId}`)
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(data => { setClasificacion(data); setClsStatus('idle'); })
-      .catch(() => setClsStatus('error'));
-  }, [grupoId]);
 
   const selectTeam = async (team: FmvClasificacion) => {
     setSaving(true);
@@ -133,44 +36,15 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
       setSaveError('No se pudo guardar el equipo. Inténtalo de nuevo.');
       return;
     }
-    setSaved(team.club_Id);
+    setSavedTeamId(team.club_Id);
     onSaved?.(grupoId, team.club_Id, team.nombre);
-    if (redirectTo) {
-      router.push(redirectTo);
-    }
+    if (redirectTo) router.push(redirectTo);
   };
 
   return (
     <div className="space-y-6">
-      {/* Three-level cascade: category → division → group */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Select
-          label="Categoría"
-          value={competicionId}
-          options={initialCompeticiones.map(c => ({ id: c.id, label: c.nombre_comp }))}
-          status="idle"
-          onChange={setCompeticionId}
-          placeholder="Selecciona categoría"
-        />
-        <Select
-          label="División"
-          value={divisionId}
-          options={divisiones.map(d => ({ id: d.id, label: d.nombre }))}
-          status={divStatus}
-          onChange={setDivisionId}
-          placeholder={competicionId ? 'Selecciona división' : '—'}
-        />
-        <Select
-          label="Grupo"
-          value={grupoId}
-          options={grupos.map(g => ({ id: g.id, label: g.nombre }))}
-          status={grupoStatus}
-          onChange={setGrupoId}
-          placeholder={faseId ? 'Selecciona grupo' : divisionId ? 'Cargando…' : '—'}
-        />
-      </div>
+      <CascadeSelects competiciones={initialCompeticiones} cascade={cascade} />
 
-      {/* Team list */}
       {grupoId && (
         <div>
           {clsStatus === 'loading' && (
@@ -184,7 +58,7 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
               <p className="text-sm text-muted-foreground mb-3">Selecciona tu equipo:</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {clasificacion.map(row => {
-                  const isJustSaved = saved === row.club_Id;
+                  const isJustSaved = savedTeamId === row.club_Id;
                   return (
                     <button
                       key={row.id}

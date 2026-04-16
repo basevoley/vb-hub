@@ -16,7 +16,9 @@ vi.mock('@/lib/supabase/server', () => ({
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function makeReq(url: string, init?: RequestInit) {
+type NextRequestInit = ConstructorParameters<typeof NextRequest>[1];
+
+function makeReq(url: string, init?: NextRequestInit) {
   return new NextRequest(`http://localhost${url}`, init);
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import type { FmvCompeticion, FmvDivision, FmvFase, FmvGrupo, FmvClasificacion } from '@/services/fmv/types';
+import type { FmvCompeticion, FmvDivision, FmvGrupo, FmvClasificacion } from '@/services/fmv/types';
 import { cn } from '@/lib/utils';
 
 type Status = 'idle' | 'loading' | 'error';
@@ -45,7 +45,6 @@ function Select({
 
 interface Props {
   initialCompeticiones: FmvCompeticion[];
-  /** When provided, save + redirect; when omitted, only POST and call onSaved */
   redirectTo?: string;
   onSaved?: (grupoId: string, teamId: string, teamName: string) => void;
 }
@@ -58,19 +57,18 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
   const [divisionId, setDivisionId] = useState('');
   const [divStatus, setDivStatus] = useState<Status>('idle');
 
-  const [fases, setFases] = useState<FmvFase[]>([]);
+  // faseId is resolved automatically (Liga phase) — not shown to the user
   const [faseId, setFaseId] = useState('');
-  const [faseStatus, setFaseStatus] = useState<Status>('idle');
+  const [grupoStatus, setGrupoStatus] = useState<Status>('idle');
 
   const [grupos, setGrupos] = useState<FmvGrupo[]>([]);
   const [grupoId, setGrupoId] = useState('');
-  const [grupoStatus, setGrupoStatus] = useState<Status>('idle');
 
   const [clasificacion, setClasificacion] = useState<FmvClasificacion[]>([]);
   const [clsStatus, setClsStatus] = useState<Status>('idle');
 
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null); // teamId of just-saved team
+  const [saved, setSaved] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
 
   // Load divisiones when competicion changes
@@ -78,7 +76,7 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
     if (!competicionId) { setDivisiones([]); setDivisionId(''); return; }
     setDivStatus('loading');
     setDivisiones([]); setDivisionId('');
-    setFases([]); setFaseId('');
+    setFaseId('');
     setGrupos([]); setGrupoId('');
     setClasificacion([]);
     fetch(`/api/fmv/divisiones?competicionId=${competicionId}`)
@@ -87,30 +85,26 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
       .catch(() => setDivStatus('error'));
   }, [competicionId]);
 
-  // Load fases when division changes
+  // When division changes: fetch fases, auto-pick Liga, then load grupos
   useEffect(() => {
-    if (!divisionId) { setFases([]); setFaseId(''); return; }
-    setFaseStatus('loading');
-    setFases([]); setFaseId('');
+    if (!divisionId) { setFaseId(''); setGrupos([]); setGrupoId(''); return; }
+    setGrupoStatus('loading');
+    setFaseId('');
     setGrupos([]); setGrupoId('');
     setClasificacion([]);
+
     fetch(`/api/fmv/fases?divisionId=${divisionId}`)
       .then(r => r.json())
-      .then(data => { setFases(data); setFaseStatus('idle'); })
-      .catch(() => setFaseStatus('error'));
-  }, [divisionId]);
-
-  // Load grupos when fase changes
-  useEffect(() => {
-    if (!faseId) { setGrupos([]); setGrupoId(''); return; }
-    setGrupoStatus('loading');
-    setGrupos([]); setGrupoId('');
-    setClasificacion([]);
-    fetch(`/api/fmv/grupos?faseId=${faseId}`)
-      .then(r => r.json())
-      .then(data => { setGrupos(data); setGrupoStatus('idle'); })
+      .then((fases: { id: string; nombre: string }[]) => {
+        const liga = fases.find(f => f.nombre.toLowerCase().includes('liga')) ?? fases[0];
+        if (!liga) { setGrupoStatus('idle'); return; }
+        setFaseId(liga.id);
+        return fetch(`/api/fmv/grupos?faseId=${liga.id}`)
+          .then(r => r.json())
+          .then(data => { setGrupos(data); setGrupoStatus('idle'); });
+      })
       .catch(() => setGrupoStatus('error'));
-  }, [faseId]);
+  }, [divisionId]);
 
   // Load clasificacion when grupo changes
   useEffect(() => {
@@ -146,8 +140,8 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
 
   return (
     <div className="space-y-6">
-      {/* Cascading dropdowns */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Three-level cascade: category → division → group */}
+      <div className="grid gap-4 sm:grid-cols-3">
         <Select
           label="Categoría"
           value={competicionId}
@@ -165,20 +159,12 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
           placeholder={competicionId ? 'Selecciona división' : '—'}
         />
         <Select
-          label="Fase"
-          value={faseId}
-          options={fases.map(f => ({ id: f.id, label: f.nombre }))}
-          status={faseStatus}
-          onChange={setFaseId}
-          placeholder={divisionId ? 'Selecciona fase' : '—'}
-        />
-        <Select
           label="Grupo"
           value={grupoId}
           options={grupos.map(g => ({ id: g.id, label: g.nombre }))}
           status={grupoStatus}
           onChange={setGrupoId}
-          placeholder={faseId ? 'Selecciona grupo' : '—'}
+          placeholder={faseId ? 'Selecciona grupo' : divisionId ? 'Cargando…' : '—'}
         />
       </div>
 
@@ -193,9 +179,7 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
           )}
           {clsStatus === 'idle' && clasificacion.length > 0 && (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground mb-3">
-                Selecciona tu equipo:
-              </p>
+              <p className="text-sm text-muted-foreground mb-3">Selecciona tu equipo:</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {clasificacion.map(row => {
                   const isJustSaved = saved === row.club_Id;

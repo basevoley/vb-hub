@@ -23,12 +23,14 @@ function Select({
   onChange: (id: string) => void;
   placeholder: string;
 }) {
+  const id = `select-${label.toLowerCase().replace(/\s+/g, '-')}`;
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+      <label htmlFor={id} className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
         {label}
       </label>
       <select
+        id={id}
         value={value}
         onChange={e => onChange(e.target.value)}
         disabled={status === 'loading' || options.length === 0}
@@ -80,7 +82,7 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
     setGrupos([]); setGrupoId('');
     setClasificacion([]);
     fetch(`/api/fmv/divisiones?competicionId=${competicionId}`)
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(data => { setDivisiones(data); setDivStatus('idle'); })
       .catch(() => setDivStatus('error'));
   }, [competicionId]);
@@ -94,13 +96,13 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
     setClasificacion([]);
 
     fetch(`/api/fmv/fases?divisionId=${divisionId}`)
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((fases: { id: string; nombre: string }[]) => {
         const liga = fases.find(f => f.nombre.toLowerCase().includes('liga')) ?? fases[0];
         if (!liga) { setGrupoStatus('idle'); return; }
         setFaseId(liga.id);
         return fetch(`/api/fmv/grupos?faseId=${liga.id}`)
-          .then(r => r.json())
+          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
           .then(data => { setGrupos(data); setGrupoStatus('idle'); });
       })
       .catch(() => setGrupoStatus('error'));
@@ -113,7 +115,7 @@ export function TeamPicker({ initialCompeticiones, redirectTo = '/inicio', onSav
     setClasificacion([]);
     setSaved(null);
     fetch(`/api/fmv/clasificacion?grupoId=${grupoId}`)
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(data => { setClasificacion(data); setClsStatus('idle'); })
       .catch(() => setClsStatus('error'));
   }, [grupoId]);

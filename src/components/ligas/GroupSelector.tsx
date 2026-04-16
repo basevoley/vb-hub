@@ -25,12 +25,14 @@ function Select({
   onChange: (id: string) => void;
   placeholder: string;
 }) {
+  const id = `select-${label.toLowerCase().replace(/\s+/g, '-')}`;
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+      <label htmlFor={id} className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
         {label}
       </label>
       <select
+        id={id}
         value={value}
         onChange={e => onChange(e.target.value)}
         disabled={status === 'loading' || options.length === 0}

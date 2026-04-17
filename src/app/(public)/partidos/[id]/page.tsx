@@ -47,7 +47,6 @@ export default async function PartidoDetailPage({ params }: Props) {
 
   const socketServerUrl = process.env.NEXT_PUBLIC_SOCKET_URL ?? 'http://localhost:3005';
   const overlayUrl = process.env.NEXT_PUBLIC_OVERLAY_URL ?? 'http://localhost:3001';
-  const trackerLaunchUrl = `/api/auth/tracker-launch?home=${encodeURIComponent(match.home_team_name)}&away=${encodeURIComponent(match.away_team_name)}`;
   const spectatorUrl = match.websocket_key ? `${overlayUrl}/live?key=${match.websocket_key}` : null;
 
   return (
@@ -112,8 +111,8 @@ export default async function PartidoDetailPage({ params }: Props) {
       )}
 
       {/* Actions */}
-      <section className="flex flex-wrap gap-3">
-        {spectatorUrl && (
+      {spectatorUrl && (
+        <section>
           <a
             href={spectatorUrl}
             target="_blank"
@@ -122,14 +121,8 @@ export default async function PartidoDetailPage({ params }: Props) {
           >
             Ver retransmisión
           </a>
-        )}
-        <Link
-          href={trackerLaunchUrl}
-          className="inline-flex items-center gap-2 rounded-md bg-primary text-primary-foreground px-4 py-2 text-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          Emitir este partido
-        </Link>
-      </section>
+        </section>
+      )}
     </div>
   );
 }

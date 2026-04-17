@@ -73,12 +73,23 @@ function StandingsTable({ rows }: { rows: Awaited<ReturnType<typeof getClasifica
 
 // ─── Match card ──────────────────────────────────────────────────────────────
 
-function MatchCard({ match }: { match: FmvPartido }) {
+function MatchCard({ match, grupoId, jornadaId, jornadaNumero }: {
+  match: FmvPartido;
+  grupoId: string;
+  jornadaId: string;
+  jornadaNumero: string;
+}) {
   const played = match.finalizado;
   const setsL = Number(match.sets_local);
   const setsV = Number(match.sets_visitante);
 
-  const emitirHref = `/api/auth/tracker-launch?home=${encodeURIComponent(match.equipo_local)}&away=${encodeURIComponent(match.equipo_visitante)}`;
+  const emitirHref = `/api/auth/tracker-launch`
+    + `?grupoId=${encodeURIComponent(grupoId)}`
+    + `&matchId=${match.id}`
+    + `&jornadaId=${encodeURIComponent(jornadaId)}`
+    + `&jornadaNumero=${encodeURIComponent(jornadaNumero)}`
+    + `&home=${encodeURIComponent(match.equipo_local)}`
+    + `&away=${encodeURIComponent(match.equipo_visitante)}`;
 
   return (
     <div className="rounded-md border p-3 text-sm">
@@ -217,7 +228,15 @@ export default async function GrupoPage({ params, searchParams }: Props) {
           {/* Matches */}
           <div className="flex flex-col gap-2">
             {partidos.length > 0
-              ? partidos.map(m => <MatchCard key={m.id} match={m} />)
+              ? partidos.map(m => (
+                  <MatchCard
+                    key={m.id}
+                    match={m}
+                    grupoId={grupoId}
+                    jornadaId={activeJornadaId!}
+                    jornadaNumero={activeJornada?.numero ?? ''}
+                  />
+                ))
               : <p className="text-muted-foreground text-sm">Sin partidos para esta jornada.</p>
             }
           </div>

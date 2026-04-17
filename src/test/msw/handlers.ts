@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { competiciones, divisiones, fases, grupos, clasificacion, jornada, makePartido, grupoData, followedTeam } from '../fixtures/fmv';
+import { publishedEvents, makeEvent } from '../fixtures/events';
 
 const FMV = 'https://intranet.fmvoley.com/api/competiciones';
 
@@ -50,6 +51,16 @@ export const internalApiHandlers = [
     HttpResponse.json(followedTeam, { status: 201 }),
   ),
   http.delete('/api/user/teams', () => new HttpResponse(null, { status: 204 })),
+  http.get('/api/events', () => HttpResponse.json(publishedEvents)),
+  http.post('/api/events', () => HttpResponse.json(makeEvent(), { status: 201 })),
+  http.get('/api/events/:id', ({ params }) =>
+    HttpResponse.json(makeEvent({ id: params.id as string })),
+  ),
+  http.patch('/api/events/:id', ({ params }) =>
+    HttpResponse.json(makeEvent({ id: params.id as string, status: 'published' })),
+  ),
+  http.delete('/api/events/:id', () => new HttpResponse(null, { status: 204 })),
+  http.post('/api/events/suggest', () => HttpResponse.json(makeEvent({ status: 'pending' }), { status: 201 })),
 ];
 
 export const handlers = [...fmvApiHandlers, ...internalApiHandlers];

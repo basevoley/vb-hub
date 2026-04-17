@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# vb-hub — BaseVoley
 
-## Getting Started
+Public information website for base volleyball in Spain. Aggregates league standings, events (tournaments, campus, tecnificaciones), and team following.
 
-First, run the development server:
+Built with Next.js 15 (App Router), Supabase, Tailwind CSS + shadcn/ui.
+
+## Dev setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3002
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The local Supabase instance is managed from `../socketio-server/`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cd ../socketio-server
+npx supabase start          # start local Supabase (Docker)
+npx supabase db reset --local   # reset DB, run all migrations + seed
+npx supabase stop
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Supabase Studio runs at **http://localhost:54323** when started.
 
-## Learn More
+## Local dev accounts
 
-To learn more about Next.js, take a look at the following resources:
+| Role  | Email                | Password  |
+|-------|----------------------|-----------|
+| Admin | admin@localhost.dev  | admin123  |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The admin account is created automatically by `supabase/seed.sql` when you run `db reset`. Admin users can access `/admin/eventos` and manage event listings.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+To grant admin rights to a different account, run in the SQL editor:
 
-## Deploy on Vercel
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"is_admin": true}'::jsonb
+where email = 'your@email.com';
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Then sign out and back in.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Commands
+
+```bash
+npm run dev          # dev server
+npm run build        # production build
+npm test             # run tests once (Vitest)
+npm run test:watch   # watch mode
+```
+
+## Environment
+
+Copy `.env.local.example` to `.env.local` (or set these variables):
+
+```
+NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<local anon key>
+NEXT_PUBLIC_SITE_URL=http://localhost:3002
+```
+
+The local anon key is printed by `npx supabase start`.

@@ -32,9 +32,16 @@ export async function Header() {
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />
           {user ? (
-            <Link href="/inicio" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
-              Mi espacio
-            </Link>
+            <>
+              <Link href="/inicio" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
+                Mi espacio
+              </Link>
+              <form action="/auth/signout" method="post">
+                <button type="submit" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
+                  Cerrar sesión
+                </button>
+              </form>
+            </>
           ) : (
             <>
               <Link href="/login" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>

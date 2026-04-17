@@ -11,11 +11,10 @@ npm install
 npm run dev        # http://localhost:3002
 ```
 
-The local Supabase instance is managed from `../socketio-server/`:
+The Supabase project lives in `supabase/` (this directory). Run all Supabase commands from `vb-hub/`:
 
 ```bash
-cd ../socketio-server
-npx supabase start          # start local Supabase (Docker)
+npx supabase start              # start local Supabase (Docker)
 npx supabase db reset --local   # reset DB, run all migrations + seed
 npx supabase stop
 ```

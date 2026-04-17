@@ -38,7 +38,12 @@ export default function RegistroPage() {
       setError(translateError(error.message));
       setLoading(false);
     } else {
-      router.push('/onboarding');
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('next') === 'tracker') {
+        router.push('/api/auth/tracker-launch');
+      } else {
+        router.push('/onboarding');
+      }
     }
   };
 

@@ -35,8 +35,13 @@ export default function LoginPage() {
     if (error) {
       setError(translateError(error.message));
     } else {
-      router.push('/inicio');
-      router.refresh();
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('next') === 'tracker') {
+        router.push('/api/auth/tracker-launch');
+      } else {
+        router.push('/inicio');
+        router.refresh();
+      }
     }
     setLoading(false);
   };

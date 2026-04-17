@@ -78,36 +78,51 @@ function MatchCard({ match }: { match: FmvPartido }) {
   const setsL = Number(match.sets_local);
   const setsV = Number(match.sets_visitante);
 
+  const emitirHref = `/api/auth/tracker-launch?home=${encodeURIComponent(match.equipo_local)}&away=${encodeURIComponent(match.equipo_visitante)}`;
+
   return (
-    <div className="rounded-md border p-3 flex items-center gap-3 text-sm">
-      <div className="flex-1 flex items-center gap-2 min-w-0 justify-end">
-        {match.img_local && (
-          <Image src={match.img_local} alt={match.equipo_local} width={24} height={24} className="object-contain shrink-0" unoptimized />
-        )}
-        <span className={cn('truncate font-medium', played && setsL > setsV && 'text-foreground', played && setsL < setsV && 'text-muted-foreground')}>
-          {match.equipo_local}
-        </span>
+    <div className="rounded-md border p-3 text-sm">
+      <div className="flex items-center gap-3">
+        <div className="flex-1 flex items-center gap-2 min-w-0 justify-end">
+          {match.img_local && (
+            <Image src={match.img_local} alt={match.equipo_local} width={24} height={24} className="object-contain shrink-0" unoptimized />
+          )}
+          <span className={cn('truncate font-medium', played && setsL > setsV && 'text-foreground', played && setsL < setsV && 'text-muted-foreground')}>
+            {match.equipo_local}
+          </span>
+        </div>
+
+        <div className="shrink-0 text-center w-20">
+          {played ? (
+            <span className="font-bold tabular-nums">{setsL} – {setsV}</span>
+          ) : (
+            <div className="text-xs text-muted-foreground leading-tight">
+              <div>{match.fecha}</div>
+              <div>{match.hora}</div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 flex items-center gap-2 min-w-0">
+          {match.img_visitante && (
+            <Image src={match.img_visitante} alt={match.equipo_visitante} width={24} height={24} className="object-contain shrink-0" unoptimized />
+          )}
+          <span className={cn('truncate font-medium', played && setsV > setsL && 'text-foreground', played && setsV < setsL && 'text-muted-foreground')}>
+            {match.equipo_visitante}
+          </span>
+        </div>
       </div>
 
-      <div className="shrink-0 text-center w-20">
-        {played ? (
-          <span className="font-bold tabular-nums">{setsL} – {setsV}</span>
-        ) : (
-          <div className="text-xs text-muted-foreground leading-tight">
-            <div>{match.fecha}</div>
-            <div>{match.hora}</div>
-          </div>
-        )}
-      </div>
-
-      <div className="flex-1 flex items-center gap-2 min-w-0">
-        {match.img_visitante && (
-          <Image src={match.img_visitante} alt={match.equipo_visitante} width={24} height={24} className="object-contain shrink-0" unoptimized />
-        )}
-        <span className={cn('truncate font-medium', played && setsV > setsL && 'text-foreground', played && setsV < setsL && 'text-muted-foreground')}>
-          {match.equipo_visitante}
-        </span>
-      </div>
+      {!played && (
+        <div className="mt-2 flex justify-end">
+          <Link
+            href={emitirHref}
+            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors"
+          >
+            Emitir
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

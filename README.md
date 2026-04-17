@@ -56,6 +56,11 @@ Copy `.env.local.example` to `.env.local` (or set these variables):
 NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<local anon key>
 NEXT_PUBLIC_SITE_URL=http://localhost:3002
+NEXT_PUBLIC_SOCKET_URL=http://localhost:3005    # Socket.io relay — for live score widgets
+NEXT_PUBLIC_OVERLAY_URL=http://localhost:3001   # Spectator overlay app
+TRACKER_URL=http://localhost:3000               # Server-side only — tracker launch redirect
 ```
+
+> **Live score in local dev**: start the socket server with `CORS_ORIGINS=http://localhost:3000,http://localhost:3001,http://localhost:3002` so the browser on port 3002 can connect.
 
 The local anon key is printed by `npx supabase start`.

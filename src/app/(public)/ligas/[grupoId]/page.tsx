@@ -7,6 +7,10 @@ import {
 } from '@/services/fmv/api';
 import type { FmvPartido } from '@/services/fmv/types';
 import { cn } from '@/lib/utils';
+import { createClient } from '@/lib/supabase/server';
+import { CreateBroadcastButton } from '@/components/matches/CreateBroadcastButton';
+import { StreamCards } from '@/components/matches/StreamCards';
+import type { MatchStream } from '@/services/matches/types';
 
 interface Props {
   params: Promise<{ grupoId: string }>;
@@ -73,11 +77,12 @@ function StandingsTable({ rows }: { rows: Awaited<ReturnType<typeof getClasifica
 
 // ─── Match card ──────────────────────────────────────────────────────────────
 
-function MatchCard({ match, grupoId, jornadaId, jornadaNumero }: {
+function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams }: {
   match: FmvPartido;
   grupoId: string;
   jornadaId: string;
   jornadaNumero: string;
+  streams: MatchStream[];
 }) {
   const played = match.finalizado;
   const setsL = Number(match.sets_local);
@@ -125,13 +130,24 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero }: {
       </div>
 
       {!played && (
-        <div className="mt-2 flex justify-end">
-          <Link
-            href={emitirHref}
-            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors"
-          >
-            Emitir
-          </Link>
+        <div className="mt-2 space-y-2">
+          {streams.length > 0 && <StreamCards streams={streams} />}
+          <div className="flex items-center justify-end gap-3">
+            <Link
+              href={emitirHref}
+              className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors"
+            >
+              Emitir
+            </Link>
+            <CreateBroadcastButton
+              matchId="new"
+              homeTeamName={match.equipo_local}
+              awayTeamName={match.equipo_visitante}
+              competitionName={null}
+              scheduledDate={match.fecha && match.hora ? `${match.fecha}T${match.hora}` : null}
+              fmvContext={{ fmvMatchId: String(match.id) }}
+            />
+          </div>
         </div>
       )}
     </div>
@@ -164,6 +180,29 @@ export default async function GrupoPage({ params, searchParams }: Props) {
     : [];
 
   const activeJornada = jornadas.find(j => String(j.id) === activeJornadaId);
+
+  // Fetch streams for unplayed matches in this jornada
+  const unplayedFmvIds = partidos
+    .filter(m => !m.finalizado)
+    .map(m => String(m.id));
+
+  const streamsMap = new Map<string, MatchStream[]>();
+  if (unplayedFmvIds.length > 0) {
+    const supabase = await createClient();
+    const { data: rows } = await supabase
+      .from('saved_matches')
+      .select('fmv_match_id, match_streams(id, platform, url, account_name, account_avatar, is_official, platform_broadcast_id, created_at)')
+      .in('fmv_match_id', unplayedFmvIds)
+      .not('fmv_match_id', 'is', null);
+
+    if (rows) {
+      for (const row of rows) {
+        if (row.fmv_match_id && Array.isArray(row.match_streams)) {
+          streamsMap.set(row.fmv_match_id, row.match_streams as MatchStream[]);
+        }
+      }
+    }
+  }
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -235,6 +274,7 @@ export default async function GrupoPage({ params, searchParams }: Props) {
                     grupoId={grupoId}
                     jornadaId={activeJornadaId!}
                     jornadaNumero={activeJornada?.numero ?? ''}
+                    streams={streamsMap.get(String(m.id)) ?? []}
                   />
                 ))
               : <p className="text-muted-foreground text-sm">Sin partidos para esta jornada.</p>

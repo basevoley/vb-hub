@@ -48,8 +48,11 @@ export interface MatchStream {
   platform: string;
   url: string;
   account_name: string | null;
+  account_avatar: string | null;
   is_official: boolean;
   created_by_user_id: string | null;
+  platform_broadcast_id: string | null;
+  platform_stream_key: string | null;
   created_at: string;
 }
 

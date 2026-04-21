@@ -36,6 +36,9 @@ export async function Header() {
               <Link href="/inicio" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
                 Mi espacio
               </Link>
+              <Link href="/cuenta" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
+                Mi cuenta
+              </Link>
               <Link href="/api/auth/tracker-launch" className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
                 Abrir Tracker
               </Link>

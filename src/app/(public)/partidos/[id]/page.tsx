@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { MatchScoreTable } from '@/components/matches/MatchScoreTable';
 import { MatchStatsTable } from '@/components/matches/MatchStatsTable';
 import { LiveScoreWidget } from '@/components/matches/LiveScoreWidget';
+import { StreamCards } from '@/components/matches/StreamCards';
 import { type SavedMatchDetail } from '@/services/matches/types';
 
 interface Props {
@@ -107,6 +108,13 @@ export default async function PartidoDetailPage({ params }: Props) {
               stats={match.match_stats}
             />
           </div>
+        </section>
+      )}
+
+      {/* Streams */}
+      {match.match_streams.length > 0 && (
+        <section className="mb-8">
+          <StreamCards streams={match.match_streams} />
         </section>
       )}
 

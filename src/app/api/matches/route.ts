@@ -10,9 +10,13 @@ export async function GET(req: NextRequest) {
   const supabase = await createApiClient(req);
   const { searchParams } = req.nextUrl;
 
+  const fmvMatchId = searchParams.get('fmvMatchId');
+
   let query = supabase
     .from('saved_matches')
-    .select('id, home_team_name, away_team_name, home_sets_won, away_sets_won, max_sets, venue, competition_name, websocket_key, tracked_by_user_id, created_at')
+    .select(fmvMatchId
+      ? 'id, fmv_match_id, home_team_name, away_team_name, match_streams(id, platform, url, account_name, account_avatar, is_official, platform_broadcast_id, created_at)'
+      : 'id, home_team_name, away_team_name, home_sets_won, away_sets_won, max_sets, venue, competition_name, websocket_key, tracked_by_user_id, created_at')
     .order('created_at', { ascending: false });
 
   const userId = searchParams.get('userId');
@@ -23,7 +27,8 @@ export async function GET(req: NextRequest) {
   if (userId) query = query.eq('tracked_by_user_id', userId);
   if (home) query = query.ilike('home_team_name', `%${home}%`);
   if (away) query = query.ilike('away_team_name', `%${away}%`);
-  query = query.limit(limit);
+  if (fmvMatchId) query = query.eq('fmv_match_id', fmvMatchId);
+  query = query.limit(fmvMatchId ? 1 : limit);
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

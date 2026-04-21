@@ -43,6 +43,11 @@ export const fmvApiHandlers = [
 
 /** Handlers for internal Next.js API routes — used in component tests */
 export const internalApiHandlers = [
+  http.get('/api/user/connected-accounts', () => HttpResponse.json([])),
+  http.delete('/api/user/connected-accounts', () => new HttpResponse(null, { status: 204 })),
+  http.post('/api/matches/:id/streams', () =>
+    HttpResponse.json({ streamId: 'stream-1', matchId: 'match-1', watchUrl: 'https://youtube.com/watch?v=mock', streamKey: 'sk-mock' }, { status: 201 }),
+  ),
   http.get('/api/fmv/divisiones', () => HttpResponse.json(divisiones)),
   http.get('/api/fmv/fases', () => HttpResponse.json(fases)),
   http.get('/api/fmv/grupos', () => HttpResponse.json(grupos)),

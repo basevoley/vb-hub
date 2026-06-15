@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FmvCompeticion, FmvDivision, FmvFase, FmvGrupo } from '@/services/fmv/types';
-
-interface Props {
-  initialCompeticiones: FmvCompeticion[];
-}
 
 type Status = 'idle' | 'loading' | 'error';
+
+interface Categoria { id: string; nombre: string; genero: string; tipo: string }
+interface Competicion { id: string; nombre: string }
+interface Fase { id: string; nombre: string }
+interface Grupo { id: string; nombre: string }
 
 function Select({
   label,
@@ -47,80 +47,93 @@ function Select({
   );
 }
 
-export function GroupSelector({ initialCompeticiones }: Props) {
+export function GroupSelector() {
   const router = useRouter();
 
-  const [competicionId, setCompeticionId] = useState('');
-  const [divisiones, setDivisiones] = useState<FmvDivision[]>([]);
-  const [divisionId, setDivisionId] = useState('');
-  const [divStatus, setDivStatus] = useState<Status>('idle');
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [categoriaId, setCategoriaId] = useState('');
+  const [catStatus, setCatStatus] = useState<Status>('loading');
 
-  const [fases, setFases] = useState<FmvFase[]>([]);
+  const [competiciones, setCompeticiones] = useState<Competicion[]>([]);
+  const [competicionId, setCompeticionId] = useState('');
+  const [compStatus, setCompStatus] = useState<Status>('idle');
+
+  const [fases, setFases] = useState<Fase[]>([]);
   const [faseId, setFaseId] = useState('');
   const [faseStatus, setFaseStatus] = useState<Status>('idle');
 
-  const [grupos, setGrupos] = useState<FmvGrupo[]>([]);
+  const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [grupoId, setGrupoId] = useState('');
   const [grupoStatus, setGrupoStatus] = useState<Status>('idle');
 
-  // Load divisiones when competicion changes
+  // Load categories on mount
   useEffect(() => {
-    if (!competicionId) { setDivisiones([]); setDivisionId(''); return; }
-    setDivStatus('loading');
-    setDivisiones([]); setDivisionId('');
+    fetch('/api/fmv/categorias')
+      .then(r => r.json())
+      .then((data: Categoria[]) => { setCategorias(data); setCatStatus('idle'); })
+      .catch(() => setCatStatus('error'));
+  }, []);
+
+  // Category → competitions
+  useEffect(() => {
+    setCompeticiones([]); setCompeticionId('');
     setFases([]); setFaseId('');
     setGrupos([]); setGrupoId('');
-    fetch(`/api/fmv/divisiones?competicionId=${competicionId}`)
+    if (!categoriaId) { setCompStatus('idle'); return; }
+    setCompStatus('loading');
+    fetch(`/api/fmv/competiciones?categoriaId=${categoriaId}`)
       .then(r => r.json())
-      .then(data => { setDivisiones(data); setDivStatus('idle'); })
-      .catch(() => setDivStatus('error'));
+      .then((data: Competicion[]) => { setCompeticiones(data); setCompStatus('idle'); })
+      .catch(() => setCompStatus('error'));
+  }, [categoriaId]);
+
+  // Competition → fases
+  useEffect(() => {
+    setFases([]); setFaseId('');
+    setGrupos([]); setGrupoId('');
+    if (!competicionId) { setFaseStatus('idle'); return; }
+    setFaseStatus('loading');
+    fetch(`/api/fmv/fases?competicionId=${competicionId}`)
+      .then(r => r.json())
+      .then((data: Fase[]) => { setFases(data); setFaseStatus('idle'); })
+      .catch(() => setFaseStatus('error'));
   }, [competicionId]);
 
-  // Load fases when division changes
+  // Fase → grupos
   useEffect(() => {
-    if (!divisionId) { setFases([]); setFaseId(''); return; }
-    setFaseStatus('loading');
-    setFases([]); setFaseId('');
     setGrupos([]); setGrupoId('');
-    fetch(`/api/fmv/fases?divisionId=${divisionId}`)
-      .then(r => r.json())
-      .then(data => { setFases(data); setFaseStatus('idle'); })
-      .catch(() => setFaseStatus('error'));
-  }, [divisionId]);
-
-  // Load grupos when fase changes
-  useEffect(() => {
-    if (!faseId) { setGrupos([]); setGrupoId(''); return; }
+    if (!faseId) { setGrupoStatus('idle'); return; }
     setGrupoStatus('loading');
-    setGrupos([]); setGrupoId('');
     fetch(`/api/fmv/grupos?faseId=${faseId}`)
       .then(r => r.json())
-      .then(data => { setGrupos(data); setGrupoStatus('idle'); })
+      .then((data: Grupo[]) => { setGrupos(data); setGrupoStatus('idle'); })
       .catch(() => setGrupoStatus('error'));
   }, [faseId]);
 
-  // Navigate when grupo is selected
+  // Navigate when grupo selected
   useEffect(() => {
     if (grupoId) router.push(`/ligas/${grupoId}`);
   }, [grupoId, router]);
+
+  const catLabel = (c: Categoria) => `${c.nombre} ${c.genero}${c.tipo !== 'Pista' ? ` (${c.tipo})` : ''}`;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Select
         label="Categoría"
-        value={competicionId}
-        options={initialCompeticiones.map(c => ({ id: c.id, label: c.nombre_comp }))}
-        status="idle"
-        onChange={setCompeticionId}
+        value={categoriaId}
+        options={categorias.map(c => ({ id: c.id, label: catLabel(c) }))}
+        status={catStatus}
+        onChange={setCategoriaId}
         placeholder="Selecciona categoría"
       />
       <Select
-        label="División"
-        value={divisionId}
-        options={divisiones.map(d => ({ id: d.id, label: d.nombre }))}
-        status={divStatus}
-        onChange={setDivisionId}
-        placeholder={competicionId ? 'Selecciona división' : '—'}
+        label="Competición"
+        value={competicionId}
+        options={competiciones.map(c => ({ id: c.id, label: c.nombre }))}
+        status={compStatus}
+        onChange={setCompeticionId}
+        placeholder={categoriaId ? 'Selecciona competición' : '—'}
       />
       <Select
         label="Fase"
@@ -128,7 +141,7 @@ export function GroupSelector({ initialCompeticiones }: Props) {
         options={fases.map(f => ({ id: f.id, label: f.nombre }))}
         status={faseStatus}
         onChange={setFaseId}
-        placeholder={divisionId ? 'Selecciona fase' : '—'}
+        placeholder={competicionId ? 'Selecciona fase' : '—'}
       />
       <Select
         label="Grupo"

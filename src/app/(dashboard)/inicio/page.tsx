@@ -1,51 +1,56 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import {
-  getDatosGrupo, getClasificacion,
+  getGrupoIdForEquipo, getGrupoBreadcrumb, getClasificacion,
   getJornadaProxima, getJornadaActual, getPartidosByJornada,
-} from '@/services/fmv/api';
-import type { FmvPartido } from '@/services/fmv/types';
+} from '@/services/canonical/queries';
+import type { EnrichedPartido, EnrichedClasificacionRow, GrupoBreadcrumb } from '@/services/canonical/types';
 import { FollowedTeamCard } from '@/components/dashboard/FollowedTeamCard';
 
 export const metadata = { title: 'Mi espacio — BaseVoley' };
 
 interface FollowedTeam {
   id: string;
-  grupo_id: string;
+  grupo_id: string | null;
   team_id: string;
   team_name: string;
 }
 
 async function fetchTeamData(ft: FollowedTeam) {
-  const [grupoData, clasificacion, proximaJornada] = await Promise.all([
-    getDatosGrupo(ft.grupo_id).catch(() => null),
-    getClasificacion(ft.grupo_id).catch(() => []),
-    getJornadaProxima(ft.grupo_id).catch(() => null),
+  const supabase = await createClient();
+
+  const grupoId = ft.grupo_id ?? await getGrupoIdForEquipo(supabase, ft.team_id).catch(() => null);
+  if (!grupoId) return { followed: ft, breadcrumb: null, myRow: null, nextMatch: null, lastMatch: null };
+
+  const [breadcrumb, clasificacion, proximaJornada] = await Promise.all([
+    getGrupoBreadcrumb(supabase, grupoId).catch(() => null),
+    getClasificacion(supabase, grupoId).catch(() => []),
+    getJornadaProxima(supabase, grupoId).catch(() => null),
   ]);
 
-  const myRow = clasificacion.find(r => r.club_Id === ft.team_id) ?? null;
+  const myRow = clasificacion.find(r => r.equipo_id === ft.team_id) ?? null;
 
-  let nextMatch: FmvPartido | null = null;
-  let lastMatch: FmvPartido | null = null;
+  let nextMatch: EnrichedPartido | null = null;
+  let lastMatch: EnrichedPartido | null = null;
 
   if (proximaJornada) {
-    const partidos = await getPartidosByJornada(String(proximaJornada.id)).catch(() => []);
+    const partidos = await getPartidosByJornada(supabase, proximaJornada.id).catch(() => []);
     nextMatch = partidos.find(
-      p => p.clubLocalId === ft.team_id || p.clubVisitanteId === ft.team_id,
+      p => p.equipo_local_id === ft.team_id || p.equipo_visitante_id === ft.team_id,
     ) ?? null;
   }
 
   if (!nextMatch) {
-    const actualJornada = await getJornadaActual(ft.grupo_id).catch(() => null);
+    const actualJornada = await getJornadaActual(supabase, grupoId).catch(() => null);
     if (actualJornada) {
-      const partidos = await getPartidosByJornada(String(actualJornada.id)).catch(() => []);
+      const partidos = await getPartidosByJornada(supabase, actualJornada.id).catch(() => []);
       lastMatch = partidos.find(
-        p => p.clubLocalId === ft.team_id || p.clubVisitanteId === ft.team_id,
+        p => p.equipo_local_id === ft.team_id || p.equipo_visitante_id === ft.team_id,
       ) ?? null;
     }
   }
 
-  return { followed: ft, grupoData, myRow, nextMatch, lastMatch };
+  return { followed: { ...ft, grupo_id: grupoId }, breadcrumb, myRow, nextMatch, lastMatch };
 }
 
 export default async function InicioPage() {

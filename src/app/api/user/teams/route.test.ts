@@ -86,14 +86,14 @@ describe('POST /api/user/teams', () => {
     expect(res.status).toBe(401);
   });
 
-  it('returns 400 when grupoId is missing', async () => {
+  it('accepts POST without grupoId (now optional)', async () => {
     const req = makeReq('/api/user/teams', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ teamId: 'club1', teamName: 'CV Alcalá' }),
     });
     const res = await POST(req);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(201);
   });
 
   it('returns 400 when teamId is missing', async () => {

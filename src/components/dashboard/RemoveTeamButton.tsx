@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 interface Props {
-  grupoId: string;
+  grupoId: string | null;
   teamId: string;
 }
 
@@ -15,7 +15,9 @@ export function RemoveTeamButton({ grupoId, teamId }: Props) {
   const handleRemove = async () => {
     if (!confirm('¿Dejar de seguir este equipo?')) return;
     setLoading(true);
-    await fetch(`/api/user/teams?grupoId=${grupoId}&teamId=${teamId}`, { method: 'DELETE' });
+    const params = new URLSearchParams({ teamId });
+    if (grupoId) params.set('grupoId', grupoId);
+    await fetch(`/api/user/teams?${params}`, { method: 'DELETE' });
     setLoading(false);
     router.refresh();
   };

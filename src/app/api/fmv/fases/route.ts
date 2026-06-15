@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getFases } from '@/services/fmv/api';
+import { createApiClient } from '@/lib/supabase/api';
+import { getFases } from '@/services/canonical/queries';
 
 export async function GET(req: NextRequest) {
-  const divisionId = req.nextUrl.searchParams.get('divisionId');
-  if (!divisionId) return NextResponse.json([], { status: 400 });
+  const competicionId = req.nextUrl.searchParams.get('competicionId') ?? req.nextUrl.searchParams.get('divisionId');
+  if (!competicionId) return NextResponse.json([], { status: 400 });
   try {
-    const data = await getFases(divisionId);
-    return NextResponse.json(data);
+    const supabase = await createApiClient(req);
+    const rows = await getFases(supabase, competicionId);
+    return NextResponse.json(rows.map(r => ({ id: r.id, nombre: r.nombre })));
   } catch {
-    return NextResponse.json({ error: 'Error al cargar fases' }, { status: 502 });
+    return NextResponse.json([], { status: 502 });
   }
 }

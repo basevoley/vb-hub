@@ -1,0 +1,16 @@
+name: Sync Results
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger results sync
+        run: |
+          curl -s -f -X POST \
+            "${{ vars.VB_HUB_URL }}/api/admin/sync?tier=results" \
+            -H "Authorization: Bearer ${{ secrets.SYNC_SECRET }}"

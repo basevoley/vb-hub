@@ -33,7 +33,6 @@ class Temporada:
 class Categoria:
     nombre: str
     genero: str                         # 'Masculino' | 'Femenino' | 'Mixto'
-    tipo: str                           # 'Pista' | 'Playa' | 'Nieve'
     id: uuid.UUID = field(default_factory=uuid.uuid4)
 
 
@@ -88,6 +87,8 @@ class Competicion:
     external_id: Optional[str] = None
     logo_url_externo: Optional[str] = None
     logo_url: Optional[str] = None
+    tipo_competicion: str = 'Liga'  # 'Liga' | 'Torneo'
+    modalidad: str = 'Pista'  # 'Pista' | 'Playa' | 'Nieve'
 
 
 @dataclass

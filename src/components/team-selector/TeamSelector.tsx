@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { useGroupCascade, type TeamRow, type Categoria } from '@/hooks/useGroupCascade';
 
 function catLabel(c: Categoria) {
-  return `${c.nombre} ${c.genero}${c.tipo !== 'Pista' ? ` (${c.tipo})` : ''}`;
+  return `${c.nombre} ${c.genero}`;
 }
 
 function LabeledSelect({

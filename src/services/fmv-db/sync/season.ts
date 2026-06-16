@@ -31,10 +31,10 @@ export async function syncSeason(
   const throttle = makeSemaphore(5);
   const groupSlot = makeSemaphore(10);
 
-  // ── 1. Fetch competition types, find federadas ───────────────────────────
+  // ── 1. Fetch competition types, find all federadas ──────────────────────
   const tipos = await fetchTiposCompeticion();
-  const federadasTipo = tipos.find(t => t.es_federada === '1');
-  if (!federadasTipo) {
+  const federadasTipos = tipos.filter(t => t.es_federada === '1');
+  if (federadasTipos.length === 0) {
     result.errors.push('No federadas competition type found in FMV response');
     return result;
   }
@@ -45,10 +45,18 @@ export async function syncSeason(
     es_circuito: t.es_circuito,
   })), result);
 
-  // ── 2. Competitions ──────────────────────────────────────────────────────
-  const competiciones = await fetchCompeticiones(federadasTipo.id);
+  // ── 2. Competitions — fetch for every federadas tipo and merge ───────────
+  const competiciones = (
+    await Promise.all(
+      federadasTipos.map(tipo =>
+        fetchCompeticiones(tipo.id).then(comps =>
+          comps.map(c => ({ ...c, _tipo_id: tipo.id }))
+        )
+      )
+    )
+  ).flat();
   await upsert(supabase, 'fmv_competitions', competiciones.map(c => ({
-    fmv_id: c.id, tipo_id: federadasTipo.id,
+    fmv_id: c.id, tipo_id: c._tipo_id,
     nombre_comp: c.nombre_comp, categoria: c.categoria, sexo: c.sexo,
   })), result);
 

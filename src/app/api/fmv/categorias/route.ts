@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
     const supabase = await createApiClient(req);
     const { data } = await supabase
       .from('categorias')
-      .select('id, nombre, genero, tipo')
+      .select('id, nombre, genero')
       .order('nombre')
       .order('genero');
     return NextResponse.json(data ?? []);

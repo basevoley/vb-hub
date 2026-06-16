@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 export type CascadeStatus = 'idle' | 'loading' | 'error';
 
-export interface Categoria { id: string; nombre: string; genero: string; tipo: string }
+export interface Categoria { id: string; nombre: string; genero: string }
 export interface Competicion { id: string; nombre: string }
 export interface TeamRow { id: string; nombre: string; logo: string | null; color_local: string | null }
 

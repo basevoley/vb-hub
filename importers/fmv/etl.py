@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from importers.shared.client import SupabaseClient
 from importers.shared.normalizer import ClubNormalizer
+from importers.fmv.sync import _normalize_categoria, _modalidad_from_tipo, _is_torneo
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -346,15 +347,21 @@ class FmvEtl:
         competitions = {
             r["fmv_id"]: r
             for r in self.db.select_all(
-                "fmv_competitions", "fmv_id,nombre_comp,categoria,sexo"
+                "fmv_competitions", "fmv_id,nombre_comp,categoria,sexo,tipo_id"
             )
+        }
+        # Build tipo_id → tipo nombre map for modalidad/tipo_competicion derivation
+        tipos = {
+            r["fmv_id"]: r["nombre"]
+            for r in self.db.select_all("fmv_competition_types", "fmv_id,nombre")
         }
 
         rows = []
+        skipped = 0
         for sd in season_divs:
             comp = competitions.get(sd["competition_id"], {})
             nombre_comp = comp.get("nombre_comp", "")
-            categoria_raw = comp.get("categoria", "").strip().lower()
+            categoria_raw = comp.get("categoria", "").strip()
             sexo_raw = comp.get("sexo", "").strip().lower()
 
             # Map sexo field → canonical genero values
@@ -364,9 +371,21 @@ class FmvEtl:
             elif "mix" in sexo_raw:
                 genero = "Mixto"
 
-            # Normalise FMV categoria name to canonical casing
-            categoria_canon = self._CATEGORIA_NORM.get(categoria_raw, categoria_raw)
+            # Normalise FMV categoria name using the shared normaliser
+            categoria_canon = _normalize_categoria(categoria_raw)
+            if categoria_canon is None:
+                print(
+                    f"    [SKIP] no categoria match for {categoria_raw!r} "
+                    f"sexo={sexo_raw!r} comp={nombre_comp!r}",
+                    file=sys.stderr,
+                )
+                skipped += 1
+                continue
             cat_id = categoria_map.get((categoria_canon.lower(), genero.lower()))
+
+            tipo_nombre = tipos.get(comp.get("tipo_id", ""), "")
+            modalidad = _modalidad_from_tipo(tipo_nombre)
+            tipo_competicion = "Torneo" if _is_torneo(tipo_nombre) else "Liga"
 
             comp_nombre = f"{nombre_comp} {sd['nombre']}".strip()
             cid = _new_uuid()
@@ -375,10 +394,14 @@ class FmvEtl:
                 "id": cid,
                 "federacion_id": fmv_federacion_id,
                 "temporada_id": temporada_id,
-                "categoria_id": cat_id,  # may be None if categoria not seeded
+                "categoria_id": cat_id,
                 "nombre": comp_nombre,
+                "modalidad": modalidad,
+                "tipo_competicion": tipo_competicion,
                 "external_id": sd["fmv_id"],
             })
+        if skipped:
+            print(f"    [WARN] {skipped} competiciones skipped (unresolved category)", file=sys.stderr)
 
         self.db.upsert_batch(
             "competiciones", rows, on_conflict="federacion_id,temporada_id,external_id"

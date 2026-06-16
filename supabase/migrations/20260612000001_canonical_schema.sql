@@ -29,13 +29,13 @@ create table public.temporadas (
 
 -- ---------------------------------------------------------------------------
 -- categorias
+-- Defined by age group + gender only. Modality (surface) lives on competiciones.
 -- ---------------------------------------------------------------------------
 create table public.categorias (
   id      uuid primary key default gen_random_uuid(),
   nombre  text not null,
   genero  text not null check (genero in ('Masculino', 'Femenino', 'Mixto')),
-  tipo    text not null check (tipo   in ('Pista', 'Playa', 'Nieve')),
-  unique (nombre, genero, tipo)
+  unique (nombre, genero)
 );
 
 -- ---------------------------------------------------------------------------
@@ -94,6 +94,8 @@ create table public.competiciones (
   temporada_id      uuid not null references public.temporadas(id)   on delete cascade,
   categoria_id      uuid not null references public.categorias(id)   on delete restrict,
   nombre            text not null,
+  modalidad         text not null default 'Pista' check (modalidad in ('Pista', 'Playa', 'Nieve')),
+  tipo_competicion  text not null default 'Liga'  check (tipo_competicion in ('Liga', 'Torneo')),
   external_id       text,
   logo_url_externo  text,
   logo_url          text,

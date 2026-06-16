@@ -103,11 +103,24 @@ describe('syncSeason', () => {
     expect(result.newSeasonDetected).toBeFalsy();
   });
 
-  it('calls fetchTiposCompeticion and uses federadas type', async () => {
+  it('calls fetchTiposCompeticion and fetches competitions for every federadas tipo', async () => {
     const { from } = makeSupabase();
     await syncSeason({ from } as unknown as Parameters<typeof syncSeason>[0]);
     expect(fetchTiposCompeticion).toHaveBeenCalledOnce();
     expect(fetchCompeticiones).toHaveBeenCalledWith('1');
+  });
+
+  it('fetches competitions for all es_federada tipos when there are multiple', async () => {
+    const tipo2 = { id: '5', nombre: 'Torneos Federados', es_federada: '1', tiene_agrupaciones: '0', es_circuito: '0' };
+    vi.mocked(fetchTiposCompeticion).mockResolvedValue([tipo, tipo2]);
+    vi.mocked(fetchCompeticiones).mockImplementation(tipoId =>
+      Promise.resolve([{ ...comp, id: `comp-${tipoId}` }])
+    );
+    const { from } = makeSupabase();
+    const result = await syncSeason({ from } as unknown as Parameters<typeof syncSeason>[0]);
+    expect(fetchCompeticiones).toHaveBeenCalledWith('1');
+    expect(fetchCompeticiones).toHaveBeenCalledWith('5');
+    expect(result.errors).toHaveLength(0);
   });
 
   it('detects a new season when stored group IDs differ from fetched IDs', async () => {

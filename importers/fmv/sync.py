@@ -21,6 +21,7 @@ CLI usage (run from vb-hub/importers/):
 from __future__ import annotations
 
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -135,6 +136,50 @@ def _lookslike_knockout(nombre: str) -> bool:
     return any(kw in nombre.lower() for kw in kws)
 
 
+_TORNEO_KEYWORDS = {"torneo", "copa", "open", "circuito", "grand prix"}
+
+
+def _is_torneo(tipo_nombre: str) -> bool:
+    return any(kw in tipo_nombre.lower() for kw in _TORNEO_KEYWORDS)
+
+
+_CATEGORIA_ALIASES: dict[str, str] = {
+    "superliga": "Senior",
+    "sub19": "Junior",
+    "sub 19": "Junior",
+}
+
+_CATEGORIA_SUFFIX_RE = re.compile(
+    r"(\s+circuito\s+minivoley|\s+liga\s+primavera|\s+vp|/sub\s*\d+|\s+-\s*(ava|ini))$",
+    re.IGNORECASE,
+)
+_CATEGORIA_PREFIX_RE = re.compile(r"^(pre|pro)\s+", re.IGNORECASE)
+
+_CATEGORIA_NORM: dict[str, str] = {
+    "senior": "Senior", "junior": "Junior", "juvenil": "Juvenil",
+    "cadete": "Cadete", "infantil": "Infantil", "alevin": "Alevin",
+    "benjamin": "Benjamin",
+}
+
+
+def _normalize_categoria(raw: str) -> str | None:
+    s = raw.strip()
+    if s.lower() in _CATEGORIA_ALIASES:
+        return _CATEGORIA_ALIASES[s.lower()]
+    s = _CATEGORIA_SUFFIX_RE.sub("", s).strip()
+    s = _CATEGORIA_PREFIX_RE.sub("", s).strip()
+    return _CATEGORIA_NORM.get(s.lower())
+
+
+def _modalidad_from_tipo(tipo_nombre: str) -> str:
+    n = tipo_nombre.lower()
+    if "playa" in n:
+        return "Playa"
+    if "nieve" in n:
+        return "Nieve"
+    return "Pista"
+
+
 # ── FMVImporter ───────────────────────────────────────────────────────────────
 
 class FMVImporter(FederationImporter):
@@ -239,6 +284,7 @@ class FMVImporter(FederationImporter):
                                     "comp_nombre": comp.get("nombre_comp", ""),
                                     "categoria": comp.get("categoria", ""),
                                     "sexo": comp.get("sexo", ""),
+                                    "tipo_nombre": tipo.get("nombre", ""),
                                 })
 
         # Sync clubs first via calendar (clubs discovered from fixtures)
@@ -327,12 +373,16 @@ class FMVImporter(FederationImporter):
                     result.errors += 1
                     continue
                 comp_nombre = f"{g['comp_nombre']}".strip()
+                tipo_comp = "Torneo" if _is_torneo(g["tipo_nombre"]) else "Liga"
+                modalidad = _modalidad_from_tipo(g["tipo_nombre"])
                 comp = Competicion(
                     federacion_id=self._federacion_id,
                     temporada_id=self._temporada_id,
                     categoria_id=cat_id,
                     nombre=comp_nombre,
                     external_id=div_id,
+                    tipo_competicion=tipo_comp,
+                    modalidad=modalidad,
                 )
                 row = self.db.upsert_competicion(comp)
                 cid = uuid.UUID(row["id"])
@@ -698,7 +748,10 @@ class FMVImporter(FederationImporter):
         categoria_map: dict,
     ) -> uuid.UUID | None:
         genero = _genero_from_sexo(sexo)
-        return categoria_map.get((categoria.strip().lower(), genero.lower()))
+        nombre = _normalize_categoria(categoria)
+        if nombre is None:
+            return None
+        return categoria_map.get((nombre.lower(), genero.lower()))
 
 
 # ── CLI entry point ────────────────────────────────────────────────────────────

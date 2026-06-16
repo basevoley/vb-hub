@@ -24,7 +24,6 @@ export interface Categoria {
   id: string;
   nombre: string;
   genero: 'Masculino' | 'Femenino' | 'Mixto';
-  tipo: 'Pista' | 'Playa' | 'Nieve';
 }
 
 // ── Clubs & Teams ─────────────────────────────────────────────────────────────
@@ -70,6 +69,8 @@ export interface Competicion {
   temporada_id: string;
   categoria_id: string;
   nombre: string;
+  modalidad: 'Pista' | 'Playa' | 'Nieve';
+  tipo_competicion: 'Liga' | 'Torneo';
   external_id: string | null;
   logo_url_externo: string | null;
   logo_url: string | null;

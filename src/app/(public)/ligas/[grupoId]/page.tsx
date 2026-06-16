@@ -18,29 +18,34 @@ interface Props {
   searchParams: Promise<{ j?: string }>;
 }
 
-// Enriched grupo shape: grupo + fase name + competicion name
+// Enriched grupo shape: grupo + fase name + competicion name + federation name
 interface GrupoMeta {
   nombre: string;
   fase: string;
   competicion: string;
   division: string; // fase nombre acts as division in the old model
+  federacion: string;
 }
 
 async function getGrupoMeta(supabase: SupabaseClient, grupoId: string): Promise<GrupoMeta | null> {
   const { data } = await supabase
     .from('grupos')
-    .select('nombre, fase:fases(nombre, competicion:competiciones(nombre))')
+    .select('nombre, fase:fases(nombre, competicion:competiciones(nombre, federacion:federaciones(nombre)))')
     .eq('id', grupoId)
     .single();
   if (!data) return null;
   const fase = Array.isArray(data.fase) ? data.fase[0] : data.fase;
   if (!fase) return null;
   const competicion = Array.isArray(fase.competicion) ? fase.competicion[0] : fase.competicion;
+  const federacion = competicion
+    ? (Array.isArray(competicion.federacion) ? competicion.federacion[0] : competicion.federacion)
+    : null;
   return {
     nombre: data.nombre as string,
     fase: fase.nombre as string,
     division: fase.nombre as string,
     competicion: (competicion?.nombre ?? '') as string,
+    federacion: (federacion?.nombre ?? '') as string,
   };
 }
 
@@ -276,6 +281,7 @@ export default async function GrupoPage({ params, searchParams }: Props) {
       {/* Breadcrumb */}
       <nav className="text-xs text-muted-foreground mb-1 flex flex-wrap gap-1">
         <Link href="/ligas" className="hover:underline">Ligas</Link>
+        {grupoMeta.federacion && <><span>/</span><span>{grupoMeta.federacion}</span></>}
         <span>/</span>
         <span>{grupoMeta.competicion}</span>
         <span>/</span>

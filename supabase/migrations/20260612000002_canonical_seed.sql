@@ -28,33 +28,24 @@ on conflict (nombre) do nothing;
 
 -- ---------------------------------------------------------------------------
 -- categorias
--- 12 Pista categories (5 age groups x 2 genders + no Alevin Mixto defined)
--- 2 Playa categories (Senior x 2 genders)
+-- 14 categories: 7 age groups x 2 genders.
+-- Modality (Pista/Playa/Nieve) is a property of the competition, not the category.
 -- ---------------------------------------------------------------------------
-insert into public.categorias (id, nombre, genero, tipo)
+insert into public.categorias (id, nombre, genero)
 values
-  -- Pista — Senior
-  (gen_random_uuid(), 'Senior',   'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Senior',   'Femenino',  'Pista'),
-  -- Pista — Junior
-  (gen_random_uuid(), 'Junior',   'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Junior',   'Femenino',  'Pista'),
-  -- Pista — Juvenil (FMV age group between Junior and Cadete)
-  (gen_random_uuid(), 'Juvenil',  'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Juvenil',  'Femenino',  'Pista'),
-  -- Pista — Cadete
-  (gen_random_uuid(), 'Cadete',   'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Cadete',   'Femenino',  'Pista'),
-  -- Pista — Infantil
-  (gen_random_uuid(), 'Infantil', 'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Infantil', 'Femenino',  'Pista'),
-  -- Pista — Alevin
-  (gen_random_uuid(), 'Alevin',   'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Alevin',   'Femenino',  'Pista'),
-  -- Pista — Benjamin
-  (gen_random_uuid(), 'Benjamin', 'Masculino', 'Pista'),
-  (gen_random_uuid(), 'Benjamin', 'Femenino',  'Pista'),
-  -- Playa — Senior
-  (gen_random_uuid(), 'Senior',   'Masculino', 'Playa'),
-  (gen_random_uuid(), 'Senior',   'Femenino',  'Playa')
-on conflict (nombre, genero, tipo) do nothing;
+  (gen_random_uuid(), 'Senior',   'Masculino'),
+  (gen_random_uuid(), 'Senior',   'Femenino'),
+  (gen_random_uuid(), 'Junior',   'Masculino'),
+  (gen_random_uuid(), 'Junior',   'Femenino'),
+  -- Juvenil: FMV age group between Junior and Cadete
+  (gen_random_uuid(), 'Juvenil',  'Masculino'),
+  (gen_random_uuid(), 'Juvenil',  'Femenino'),
+  (gen_random_uuid(), 'Cadete',   'Masculino'),
+  (gen_random_uuid(), 'Cadete',   'Femenino'),
+  (gen_random_uuid(), 'Infantil', 'Masculino'),
+  (gen_random_uuid(), 'Infantil', 'Femenino'),
+  (gen_random_uuid(), 'Alevin',   'Masculino'),
+  (gen_random_uuid(), 'Alevin',   'Femenino'),
+  (gen_random_uuid(), 'Benjamin', 'Masculino'),
+  (gen_random_uuid(), 'Benjamin', 'Femenino')
+on conflict (nombre, genero) do nothing;

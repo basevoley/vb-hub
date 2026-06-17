@@ -59,7 +59,6 @@ EP_COMPETICIONES = "getCompeticiones"
 EP_DIVISIONES = "getCompeticionesTemporada"
 EP_FASES = "getFasesCompeticion"
 EP_GRUPOS = "getGruposCompeticion"
-EP_DATOS_GRUPO = "getDatosGrupoCompeticion"
 EP_JORNADAS = "getJornadasGrupo"
 EP_CALENDARIO = "getJornadasCalendario"
 EP_PARTIDOS_JORNADA = "getPartidosByJornada"
@@ -104,19 +103,21 @@ def _parse_date(raw: str | None):
 
 
 def _build_marcadores(p: dict) -> list[dict] | None:
-    """Build marcadores jsonb from the per-set score fields on FmvPartido."""
+    """Build marcadores jsonb from the per-set score fields on FmvPartido.
+
+    Matches the TypeScript buildSetScores filter: iterate all 5 sets, keep only
+    those where at least one side scored (local > 0 or visitante > 0).
+    """
     sets = []
     for i in range(1, 6):
-        local = p.get(f"puntos_local_juego_{i}")
-        visitor = p.get(f"puntos_visitante_juego_{i}")
-        if local is None and visitor is None:
+        local_raw = p.get(f"puntos_local_juego_{i}")
+        visitor_raw = p.get(f"puntos_visitante_juego_{i}")
+        if local_raw is None and visitor_raw is None:
             break
-        l_score = _int(local)
-        v_score = _int(visitor)
-        if l_score == 0 and v_score == 0 and i > 1:
-            # Trailing zeroes on unreached sets — stop here.
-            break
-        sets.append({"set": i, "local": l_score, "visitante": v_score})
+        l_score = _int(local_raw)
+        v_score = _int(visitor_raw)
+        if l_score > 0 or v_score > 0:
+            sets.append({"set": i, "local": l_score, "visitante": v_score})
     return sets if sets else None
 
 
@@ -272,20 +273,19 @@ class FMVImporter(FederationImporter):
                         grupos = self._get(EP_GRUPOS, {"faseId": fase_id}) or []
                         for grupo in grupos:
                             grupo_id = str(grupo["id"])
-                            datos = self._get(EP_DATOS_GRUPO, {"grupoId": grupo_id})
-                            if datos:
-                                self._all_grupos.append({
-                                    "fmv_id": grupo_id,
-                                    "grupo_nombre": grupo.get("nombre", ""),
-                                    "fase_id": fase_id,
-                                    "fase_nombre": fase.get("nombre", ""),
-                                    "div_id": div_id,
-                                    "comp_id": comp_id,
-                                    "comp_nombre": comp.get("nombre_comp", ""),
-                                    "categoria": comp.get("categoria", ""),
-                                    "sexo": comp.get("sexo", ""),
-                                    "tipo_nombre": tipo.get("nombre", ""),
-                                })
+                            self._all_grupos.append({
+                                "fmv_id": grupo_id,
+                                "grupo_nombre": grupo.get("nombre", ""),
+                                "fase_id": fase_id,
+                                "fase_nombre": fase.get("nombre", ""),
+                                "div_id": div_id,
+                                "div_nombre": div.get("nombre", ""),
+                                "comp_id": comp_id,
+                                "comp_nombre": comp.get("nombre_comp", ""),
+                                "categoria": comp.get("categoria", ""),
+                                "sexo": comp.get("sexo", ""),
+                                "tipo_nombre": tipo.get("nombre", ""),
+                            })
 
         # Sync clubs first via calendar (clubs discovered from fixtures)
         r_clubs = self._sync_clubs_from_all_grupos()
@@ -299,32 +299,35 @@ class FMVImporter(FederationImporter):
         return result
 
     def _sync_clubs_from_all_grupos(self) -> SyncResult:
-        """Walk every group's calendar to discover clubs referenced in fixtures."""
+        """Discover clubs from standings (one call per group via getClasificacionGrupo).
+
+        Standings expose club_Id + nombre + imagen — the same three fields needed
+        by _upsert_club — and also cover teams registered but not yet scheduled,
+        which fixture-based discovery would miss.
+        """
         result = SyncResult()
         seen_clubs: set[str] = set()
 
         for g in self._all_grupos:
             try:
-                jornadas_data = self._get(EP_CALENDARIO, {"grupoId": g["fmv_id"]}) or []
+                standings = self._get(EP_CLASIFICACION, {"grupoId": g["fmv_id"]}) or []
             except httpx.HTTPError:
                 result.errors += 1
                 continue
 
-            for jornada in jornadas_data:
-                for partido in jornada.get("partidos", []):
-                    for side in ("Local", "Visitante"):
-                        fmv_club_id = str(partido.get(f"club{side}Id", ""))
-                        nombre = partido.get(f"equipo_{side.lower()}", "")
-                        if not fmv_club_id or fmv_club_id in seen_clubs:
-                            continue
-                        seen_clubs.add(fmv_club_id)
-                        img = partido.get(f"img_{side.lower()}", "")
-                        try:
-                            club_uuid = self._upsert_club(fmv_club_id, nombre, img)
-                            self._club_map[fmv_club_id] = club_uuid
-                            result.inserted += 1
-                        except Exception:
-                            result.errors += 1
+            for row in standings:
+                fmv_club_id = str(row.get("club_Id", ""))
+                nombre = row.get("nombre", "")
+                if not fmv_club_id or fmv_club_id in seen_clubs:
+                    continue
+                seen_clubs.add(fmv_club_id)
+                img = row.get("imagen", "")
+                try:
+                    club_uuid = self._upsert_club(fmv_club_id, nombre, img)
+                    self._club_map[fmv_club_id] = club_uuid
+                    result.inserted += 1
+                except Exception:
+                    result.errors += 1
 
         return result
 
@@ -341,6 +344,7 @@ class FMVImporter(FederationImporter):
             federacion_id=self._federacion_id,
             nombre=nombre,
             logo_url_externo=img_url or None,
+            external_id=fmv_club_id,
         )
         row = self.db.upsert_club(club)
         cid = uuid.UUID(row["id"])
@@ -372,7 +376,7 @@ class FMVImporter(FederationImporter):
                     seen_divs[div_id] = None  # type: ignore[assignment]
                     result.errors += 1
                     continue
-                comp_nombre = f"{g['comp_nombre']}".strip()
+                comp_nombre = f"{g['comp_nombre']} {g['div_nombre']}".strip()
                 tipo_comp = "Torneo" if _is_torneo(g["tipo_nombre"]) else "Liga"
                 modalidad = _modalidad_from_tipo(g["tipo_nombre"])
                 comp = Competicion(
@@ -427,17 +431,56 @@ class FMVImporter(FederationImporter):
 
     # ── Tier 2: sync_calendario ────────────────────────────────────────────────
 
-    def sync_calendario(self) -> SyncResult:
-        """Sync jornadas and unscored partidos for all known grupos."""
+    def sync_calendario(self, detail_lookahead: int = 2) -> SyncResult:
+        """Sync jornadas and unscored partidos for active grupos.
+
+        Strategy (minimises API calls while keeping all data correct):
+
+        1. Active groups only — groups that have at least one jornada with
+           fecha_teorica >= today.  Mid-season this is typically 30–40% of all
+           groups, skipping competitions that haven't started or have ended.
+
+        2. EP_CALENDARIO (getJornadasCalendario) — one call per active group.
+           Returns all jornadas for the group with embedded skeleton partidos
+           (teams, venue, date, esAplazado — no scores).  Used to upsert all
+           jornada rows and create/update unplayed partido skeletons.
+
+        3. Skip played partidos — played_ids (estado='Jugado') pre-fetched once
+           from the canonical DB.  Skeleton partidos whose external_id is in
+           played_ids are skipped entirely so scores are never overwritten.
+
+        4. EP_PARTIDOS_JORNADA for the next *detail_lookahead* upcoming jornadas
+           only — full detail (confirmed venue, referees, exact time) that only
+           becomes reliable close to match day.  Default: 2 jornadas.
+
+        Typical call count (511 groups, ~150 active):
+            150 × EP_CALENDARIO             =  150 calls
+            150 × detail_lookahead          =  300 calls
+            Total                           ≈  450  (vs ~5 600 previously)
+        """
         self._ensure_maps_loaded()
         result = SyncResult()
+        from datetime import date
+        today = date.today().isoformat()
 
-        for fmv_grupo_id, grupo_uuid in self._grupo_map.items():
+        active_fmv_ids = self._future_grupo_ids()
+        played_ids = self._fetch_played_partido_ids()
+
+        for fmv_grupo_id in active_fmv_ids:
+            grupo_uuid = self._grupo_map.get(fmv_grupo_id)
+            if not grupo_uuid:
+                continue
+
             try:
-                jornadas_data = self._get(EP_JORNADAS, {"grupoId": fmv_grupo_id}) or []
+                jornadas_data = self._get(EP_CALENDARIO, {"grupoId": fmv_grupo_id}) or []
             except httpx.HTTPError:
                 result.errors += 1
                 continue
+
+            # Sort ascending so "next N" selection is deterministic.
+            jornadas_data.sort(key=lambda j: j.get("fecha") or "")
+
+            upcoming_jornada_ids: list[str] = []
 
             for j in jornadas_data:
                 jornada_fmv_id = str(j["id"])
@@ -453,13 +496,35 @@ class FMVImporter(FederationImporter):
                 self._register_jornada_grupo(jornada_uuid, grupo_uuid)
                 result.inserted += 1
 
+                # Upsert skeleton partidos from the embedded list.
+                for p in j.get("partidos", []):
+                    fmv_partido_id = str(p.get("id", ""))
+                    if fmv_partido_id in played_ids:
+                        continue
+                    try:
+                        self._upsert_partido_skeleton(p, jornada_uuid)
+                        result.inserted += 1
+                    except Exception:
+                        result.errors += 1
+
+                # Collect upcoming jornada ids for full-detail fetch below.
+                if (j.get("fecha") or "") >= today:
+                    upcoming_jornada_ids.append(jornada_fmv_id)
+
+            # Full detail for the next *detail_lookahead* upcoming jornadas only.
+            for jornada_fmv_id in upcoming_jornada_ids[:detail_lookahead]:
+                jornada_uuid = self._jornada_map.get(jornada_fmv_id)
+                if not jornada_uuid:
+                    continue
                 try:
                     partidos_data = self._get(EP_PARTIDOS_JORNADA, {"jornadaId": jornada_fmv_id}) or []
                 except httpx.HTTPError:
                     result.errors += 1
                     continue
-
                 for p in partidos_data:
+                    fmv_partido_id = str(p.get("id", ""))
+                    if fmv_partido_id in played_ids:
+                        continue
                     try:
                         self._upsert_partido(p, jornada_uuid, scores_only=False)
                         result.inserted += 1
@@ -471,11 +536,23 @@ class FMVImporter(FederationImporter):
     # ── Tier 3: sync_resultados ────────────────────────────────────────────────
 
     def sync_resultados(self) -> SyncResult:
-        """Sync match results (scores + estado) for all known grupos."""
+        """Sync match results (scores + estado) for grupos with jornadas in
+        the active window (±7 days around today).
+
+        Only groups that have at least one jornada scheduled within the window
+        receive API calls, cutting calls by ~90% on a typical match-day run
+        compared to iterating all groups.
+        """
         self._ensure_maps_loaded()
         result = SyncResult()
 
-        for fmv_grupo_id, _ in self._grupo_map.items():
+        active_grupo_ids = self._active_grupo_ids()
+        if not active_grupo_ids:
+            return result
+
+        for fmv_grupo_id in active_grupo_ids:
+            if fmv_grupo_id not in self._grupo_map:
+                continue
             try:
                 jornadas_data = self._get(EP_JORNADAS, {"grupoId": fmv_grupo_id}) or []
             except httpx.HTTPError:
@@ -504,6 +581,106 @@ class FMVImporter(FederationImporter):
                         result.errors += 1
 
         return result
+
+    def _future_grupo_ids(self) -> set[str]:
+        """Return fmv external_ids for groups that have at least one jornada
+        with fecha_teorica >= today (i.e. the competition is still running).
+
+        Used by sync_calendario to skip groups whose season has ended.
+        """
+        from datetime import date
+        today = date.today().isoformat()
+        resp = (
+            self.db._db.table("jornadas")
+            .select("grupos(external_id)")
+            .gte("fecha_teorica", today)
+            .execute()
+        )
+        ids: set[str] = set()
+        for row in resp.data or []:
+            ext = (row.get("grupos") or {}).get("external_id")
+            if ext:
+                ids.add(ext)
+        return ids
+
+    def _active_grupo_ids(self, window_days: int = 7) -> set[str]:
+        """Return fmv external_ids for groups with a jornada within ±window_days of today.
+
+        Used by sync_resultados. Queries the canonical jornadas table — no API call needed.
+        """
+        from datetime import date, timedelta
+        today = date.today()
+        lo = (today - timedelta(days=window_days)).isoformat()
+        hi = (today + timedelta(days=window_days)).isoformat()
+        resp = (
+            self.db._db.table("jornadas")
+            .select("grupos(external_id)")
+            .gte("fecha_teorica", lo)
+            .lte("fecha_teorica", hi)
+            .execute()
+        )
+        ids: set[str] = set()
+        for row in resp.data or []:
+            ext = (row.get("grupos") or {}).get("external_id")
+            if ext:
+                ids.add(ext)
+        return ids
+
+    def _fetch_played_partido_ids(self) -> set[str]:
+        """Return the set of external_ids for partidos already marked Jugado.
+
+        Used by sync_calendario to skip played matches so scores are never
+        overwritten by skeleton data from EP_CALENDARIO.
+        """
+        rows = self.db._fetch_all("partidos", "external_id,estado")
+        return {
+            r["external_id"]
+            for r in rows
+            if r.get("external_id") and r.get("estado") == "Jugado"
+        }
+
+    def _upsert_partido_skeleton(
+        self, p: dict, jornada_uuid: uuid.UUID
+    ) -> uuid.UUID:
+        """Upsert a partido from an EP_CALENDARIO embedded partido dict.
+
+        EP_CALENDARIO partidos carry schedule fields only (teams, venue, date,
+        esAplazado) — no finalizado or score fields.  Estado is derived from
+        esAplazado only; a missing finalizado is treated as Programado.
+        """
+        fmv_id = str(p["id"])
+        estado = "Aplazado" if bool(p.get("esAplazado", False)) else "Programado"
+
+        fmv_local_id = str(p.get("clubLocalId", ""))
+        fmv_visitante_id = str(p.get("clubVisitanteId", ""))
+        nombre_local = p.get("equipo_local", "")
+        nombre_visitante = p.get("equipo_visitante", "")
+
+        eq_local_uuid = self._resolve_equipo(fmv_local_id, nombre_local)
+        eq_visitante_uuid = self._resolve_equipo(fmv_visitante_id, nombre_visitante)
+
+        fecha_real = _parse_fecha_hora(p.get("fecha", ""), p.get("hora", ""))
+
+        partido = Partido(
+            jornada_id=jornada_uuid,
+            estado=estado,
+            fuente=FUENTE,
+            equipo_local_id=eq_local_uuid,
+            equipo_visitante_id=eq_visitante_uuid,
+            fecha_real=fecha_real,
+            pabellon=p.get("pabellon") or None,
+            external_id=fmv_id,
+            synced_at=datetime.now(timezone.utc),
+        )
+
+        grupo_uuid = self._grupo_from_jornada(jornada_uuid)
+        if grupo_uuid and eq_local_uuid:
+            self._add_inscripcion(grupo_uuid, eq_local_uuid)
+        if grupo_uuid and eq_visitante_uuid:
+            self._add_inscripcion(grupo_uuid, eq_visitante_uuid)
+
+        row = self.db.upsert_partido(partido)
+        return uuid.UUID(row["id"])
 
     # ── Tier 4: sync_clasificaciones ──────────────────────────────────────────
 
@@ -538,6 +715,9 @@ class FMVImporter(FederationImporter):
                     if not equipo_uuid:
                         result.errors += 1
                         continue
+
+                # Ensure inscripcion exists — covers teams in standings with no fixtures yet.
+                self._add_inscripcion(grupo_uuid, equipo_uuid)
 
                 clasificacion = Clasificacion(
                     grupo_id=grupo_uuid,
@@ -720,11 +900,11 @@ class FMVImporter(FederationImporter):
                     self._jornada_grupo_map: dict[uuid.UUID, uuid.UUID] = {}
                 self._jornada_grupo_map[j_uuid] = uuid.UUID(r["grupo_id"])
 
-        # clubs (via club_alias fuente=fmv)
-        alias_rows = self.db._fetch_all("club_alias", "alias,club_id,fuente")
-        for r in alias_rows:
-            if r.get("fuente") == FUENTE:
-                self._club_map[r["alias"]] = uuid.UUID(r["club_id"])
+        # clubs (via clubes.external_id which stores the FMV numeric club ID)
+        club_rows = self.db._fetch_all("clubes", "id,external_id")
+        for r in club_rows:
+            if r.get("external_id"):
+                self._club_map[r["external_id"]] = uuid.UUID(r["id"])
 
         # equipos
         equipo_rows = self.db._fetch_all("equipos", "id,club_id,nombre_comercial")

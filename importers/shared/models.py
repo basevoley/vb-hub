@@ -46,6 +46,7 @@ class Club:
     localidad: Optional[str] = None
     logo_url_externo: Optional[str] = None
     logo_url: Optional[str] = None
+    external_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
 

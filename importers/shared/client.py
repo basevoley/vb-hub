@@ -151,27 +151,14 @@ class SupabaseClient:
     # ── Competition hierarchy ─────────────────────────────────────────────────
 
     def upsert_competicion(self, obj: Competicion) -> dict:
-        # Fetch existing by natural key to avoid overwriting the PK (which would
-        # break FK references from fases on re-runs after a partial failure).
-        if obj.external_id:
-            existing = self._fetch_one(
-                "competiciones",
-                federacion_id=obj.federacion_id,
-                temporada_id=obj.temporada_id,
-                external_id=obj.external_id,
-            )
-            if existing:
-                return existing
-        row = _row(obj)
-        resp = self._db.table("competiciones").insert(row).execute()
-        data = resp.data or []
-        return data[0] if data else row
+        return self._upsert(
+            "competiciones", obj,
+            on_conflict="federacion_id,temporada_id,external_id",
+        )
 
     def upsert_fase(self, obj: Fase) -> dict:
         if obj.external_id:
-            existing = self._fetch_one("fases", external_id=obj.external_id)
-            if existing:
-                return existing
+            return self._upsert("fases", obj, on_conflict="external_id")
         row = _row(obj)
         resp = self._db.table("fases").insert(row).execute()
         data = resp.data or []
@@ -179,9 +166,7 @@ class SupabaseClient:
 
     def upsert_grupo(self, obj: Grupo) -> dict:
         if obj.external_id:
-            existing = self._fetch_one("grupos", external_id=obj.external_id)
-            if existing:
-                return existing
+            return self._upsert("grupos", obj, on_conflict="external_id")
         row = _row(obj)
         resp = self._db.table("grupos").insert(row).execute()
         data = resp.data or []

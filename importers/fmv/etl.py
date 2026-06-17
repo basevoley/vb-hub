@@ -246,7 +246,7 @@ class FmvEtl:
                 "id": cid,
                 "federacion_id": fmv_federacion_id,
                 "nombre": nombre,
-                "logo_url": prof.get("logo_url"),
+                "logo_url_externo": prof.get("logo_url"),
             })
             alias_rows.append({
                 "id": _new_uuid(),

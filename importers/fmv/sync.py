@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -206,7 +207,7 @@ class FMVImporter(FederationImporter):
                 f"No row found in federaciones WHERE codigo='{FEDERATION_CODE}'.  "
                 "Run Phase 0 seed first."
             )
-        self._federacion_id = uuid.UUID(fed["id"])
+        self._federacion_id = uuid.UUID(str(fed["id"]))
         self._api_base: str = (fed.get("api_base") or "").rstrip("/")
         if not self._api_base:
             raise RuntimeError(
@@ -226,7 +227,7 @@ class FMVImporter(FederationImporter):
             raise RuntimeError(
                 f"Temporada '{nombre}' not found.  Seed temporadas first."
             )
-        self._temporada_id = uuid.UUID(t["id"])
+        self._temporada_id = uuid.UUID(str(t["id"]))
         self._temporada_nombre = nombre
 
         # In-process caches: external fmv id (str) → canonical uuid
@@ -239,21 +240,39 @@ class FMVImporter(FederationImporter):
 
         # Built lazily by sync_temporada; consumed by later tiers
         self._all_grupos: list[dict] = []
+        self._standings_cache: dict[str, list[dict]] = {}  # fmv_grupo_id → raw standings rows
 
     # ── HTTP ──────────────────────────────────────────────────────────────────
 
-    def _get(self, endpoint: str, params: dict | None = None) -> Any:
-        """GET {api_base}/{endpoint}?{params} and return json.content."""
+    def _get(self, endpoint: str, params: dict | None = None, _retries: int = 3) -> Any:
+        """GET {api_base}/{endpoint}?{params} and return json.content.
+
+        Retries up to *_retries* times on transport errors (WinError 10054 etc.)
+        with a brief back-off, since the FMV API occasionally drops connections.
+        """
         url = f"{self._api_base}/{endpoint}"
-        resp = httpx.get(url, params=params or {}, timeout=30, verify=False, follow_redirects=True)
-        resp.raise_for_status()
-        return resp.json().get("content")
+        last_exc: Exception | None = None
+        for attempt in range(_retries):
+            try:
+                resp = httpx.get(url, params=params or {}, timeout=30, verify=False, follow_redirects=True)
+                resp.raise_for_status()
+                return resp.json().get("content")
+            except (httpx.ReadError, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                last_exc = exc
+                if attempt < _retries - 1:
+                    time.sleep(2 ** attempt)  # 1s, 2s back-off
+        raise last_exc  # type: ignore[misc]
 
     # ── Tier 1: sync_temporada ────────────────────────────────────────────────
 
     def sync_temporada(self) -> SyncResult:
-        """Sync competition hierarchy: tipos → competiciones → divisiones →
-        fases → grupos; plus clubs extracted from group fixture references.
+        """Full DB bootstrap for one season: hierarchy + clubs + standings +
+        jornadas + partidos + clasificaciones in a single run (~6 700 API calls).
+
+        After this completes the database is fully populated with the same data
+        as the TypeScript syncSeason.  The other three tiers (sync_calendario,
+        sync_resultados, sync_clasificaciones) are for incremental updates only
+        and are not required after a successful sync_temporada.
         """
         result = SyncResult()
         categoria_map = self._load_categoria_map()
@@ -287,14 +306,11 @@ class FMVImporter(FederationImporter):
                                 "tipo_nombre": tipo.get("nombre", ""),
                             })
 
-        # Sync clubs first via calendar (clubs discovered from fixtures)
-        r_clubs = self._sync_clubs_from_all_grupos()
-        result.inserted += r_clubs.inserted
-        result.errors += r_clubs.errors
-
-        r_comps = self._sync_competition_hierarchy(categoria_map)
-        result.inserted += r_comps.inserted
-        result.errors += r_comps.errors
+        r_clubs = self._sync_clubs_from_all_grupos()         # fetches + caches standings
+        r_comps = self._sync_competition_hierarchy(categoria_map)  # builds _grupo_map
+        r_data  = self._sync_jornadas_partidos_clasificaciones()   # uses cache + fetches jornadas/partidos
+        result.inserted += r_clubs.inserted + r_comps.inserted + r_data.inserted
+        result.errors   += r_clubs.errors   + r_comps.errors   + r_data.errors
 
         return result
 
@@ -314,6 +330,8 @@ class FMVImporter(FederationImporter):
             except httpx.HTTPError:
                 result.errors += 1
                 continue
+
+            self._standings_cache[g["fmv_id"]] = standings
 
             for row in standings:
                 fmv_club_id = str(row.get("club_Id", ""))
@@ -347,7 +365,7 @@ class FMVImporter(FederationImporter):
             external_id=fmv_club_id,
         )
         row = self.db.upsert_club(club)
-        cid = uuid.UUID(row["id"])
+        cid = uuid.UUID(str(row["id"]))
         self.db.upsert_club_alias(ClubAlias(club_id=cid, alias=nombre, fuente=FUENTE))
         self._normalizer.invalidate_cache()
         return cid
@@ -389,7 +407,7 @@ class FMVImporter(FederationImporter):
                     modalidad=modalidad,
                 )
                 row = self.db.upsert_competicion(comp)
-                cid = uuid.UUID(row["id"])
+                cid = uuid.UUID(str(row["id"]))
                 seen_divs[div_id] = cid
                 self._comp_map[div_id] = cid
                 result.inserted += 1
@@ -408,7 +426,7 @@ class FMVImporter(FederationImporter):
                     external_id=fase_fmv_id,
                 )
                 row = self.db.upsert_fase(fase)
-                fid = uuid.UUID(row["id"])
+                fid = uuid.UUID(str(row["id"]))
                 seen_fases[fase_fmv_id] = fid
                 self._fase_map[fase_fmv_id] = fid
                 result.inserted += 1
@@ -422,10 +440,132 @@ class FMVImporter(FederationImporter):
                     external_id=grupo_fmv_id,
                 )
                 row = self.db.upsert_grupo(grupo)
-                gid = uuid.UUID(row["id"])
+                gid = uuid.UUID(str(row["id"]))
                 seen_grupos[grupo_fmv_id] = gid
                 self._grupo_map[grupo_fmv_id] = gid
                 result.inserted += 1
+
+        return result
+
+    def _sync_jornadas_partidos_clasificaciones(self) -> SyncResult:
+        """Per-group pass: upsert clasificaciones (from cache), jornadas, and
+        all partidos. Equivalent to the TS syncSeason per-group loop.
+        Called only from sync_temporada — uses _standings_cache populated by
+        _sync_clubs_from_all_grupos to avoid a second getClasificacionGrupo pass.
+
+        inscripciones and clasificaciones are batched per group; partidos are
+        batched per jornada — all flushed via executemany rather than one
+        round-trip per row.
+        """
+        from dataclasses import asdict as _asdict
+        result = SyncResult()
+        now = datetime.now(timezone.utc)
+
+        for g in self._all_grupos:
+            fmv_grupo_id = g["fmv_id"]
+            grupo_uuid = self._grupo_map.get(fmv_grupo_id)
+            if not grupo_uuid:
+                continue   # no categoria match — was skipped in hierarchy
+
+            # ── Clasificaciones + inscripciones (from cache, batched) ─────────
+            clasificacion_rows: list[dict] = []
+            inscripcion_rows: list[dict] = []
+
+            for r in self._standings_cache.get(fmv_grupo_id, []):
+                fmv_club_id = str(r.get("club_Id", ""))
+                nombre = r.get("nombre", "")
+                club_uuid = self._club_map.get(fmv_club_id)
+                if not club_uuid:
+                    try:
+                        club_uuid = self._normalizer.resolve(nombre, FUENTE)
+                    except ValueError:
+                        result.errors += 1
+                        continue
+                equipo_uuid = self._equipo_map.get((club_uuid, nombre))
+                if not equipo_uuid:
+                    equipo_uuid = self._get_or_create_equipo(club_uuid, nombre)
+                    if not equipo_uuid:
+                        result.errors += 1
+                        continue
+                inscripcion_rows.append({
+                    "id": uuid.uuid4(),
+                    "grupo_id": grupo_uuid,
+                    "equipo_id": equipo_uuid,
+                })
+                clasificacion_rows.append(_asdict(Clasificacion(
+                    grupo_id=grupo_uuid,
+                    equipo_id=equipo_uuid,
+                    posicion=_int(r.get("posicion")),
+                    puntos=_int(r.get("puntos")),
+                    jugados=_int(r.get("jugados")),
+                    ganados=_int(r.get("ganados")),
+                    ganados3=_int(r.get("ganados3")),
+                    ganados2=_int(r.get("ganados2")),
+                    perdidos=_int(r.get("perdidos")),
+                    perdidos1=_int(r.get("perdidos1")),
+                    perdidos0=_int(r.get("perdidos0")),
+                    sets_favor=_int(r.get("sets_a_favor")),
+                    sets_contra=_int(r.get("sets_en_contra")),
+                    puntos_favor=_int(r.get("puntos_a_favor")),
+                    puntos_contra=_int(r.get("puntos_en_contra")),
+                    computed_at=now,
+                )))
+
+            self.db.upsert_batch(
+                "inscripciones_grupo", inscripcion_rows,
+                ["grupo_id", "equipo_id"], do_nothing=True,
+            )
+            self.db.upsert_batch(
+                "clasificaciones", clasificacion_rows,
+                ["grupo_id", "equipo_id"],
+            )
+            result.inserted += len(clasificacion_rows)
+
+            # ── Jornadas + partidos ───────────────────────────────────────────
+            try:
+                jornadas_data = self._get(EP_JORNADAS, {"grupoId": fmv_grupo_id}) or []
+            except httpx.HTTPError:
+                result.errors += 1
+                continue
+
+            for j in jornadas_data:
+                jornada_fmv_id = str(j["id"])
+                jornada = Jornada(
+                    grupo_id=grupo_uuid,
+                    numero=_int(j.get("numero")),
+                    fecha_teorica=_parse_date(j.get("fecha")),
+                    external_id=jornada_fmv_id,
+                )
+                row = self.db.upsert_jornada(jornada)
+                jornada_uuid = uuid.UUID(str(row["id"]))
+                self._jornada_map[jornada_fmv_id] = jornada_uuid
+                self._register_jornada_grupo(jornada_uuid, grupo_uuid)
+                result.inserted += 1
+
+                try:
+                    partidos_data = self._get(EP_PARTIDOS_JORNADA, {"jornadaId": jornada_fmv_id}) or []
+                except httpx.HTTPError:
+                    result.errors += 1
+                    continue
+
+                partido_rows: list[dict] = []
+                inscripcion_partido_rows: list[dict] = []
+                for p in partidos_data:
+                    try:
+                        partido_row, insc_rows = self._build_partido_row(p, jornada_uuid)
+                        partido_rows.append(partido_row)
+                        inscripcion_partido_rows.extend(insc_rows)
+                        result.inserted += 1
+                    except Exception:
+                        result.errors += 1
+
+                self.db.upsert_batch(
+                    "partidos", partido_rows, ["fuente", "external_id"],
+                )
+                self.db.upsert_batch(
+                    "inscripciones_grupo", inscripcion_partido_rows,
+                    ["grupo_id", "equipo_id"], do_nothing=True,
+                )
 
         return result
 
@@ -491,7 +631,7 @@ class FMVImporter(FederationImporter):
                     external_id=jornada_fmv_id,
                 )
                 row = self.db.upsert_jornada(jornada)
-                jornada_uuid = uuid.UUID(row["id"])
+                jornada_uuid = uuid.UUID(str(row["id"]))
                 self._jornada_map[jornada_fmv_id] = jornada_uuid
                 self._register_jornada_grupo(jornada_uuid, grupo_uuid)
                 result.inserted += 1
@@ -680,7 +820,7 @@ class FMVImporter(FederationImporter):
             self._add_inscripcion(grupo_uuid, eq_visitante_uuid)
 
         row = self.db.upsert_partido(partido)
-        return uuid.UUID(row["id"])
+        return uuid.UUID(str(row["id"]))
 
     # ── Tier 4: sync_clasificaciones ──────────────────────────────────────────
 
@@ -799,7 +939,64 @@ class FMVImporter(FederationImporter):
             self._add_inscripcion(grupo_uuid, eq_visitante_uuid)
 
         row = self.db.upsert_partido(partido)
-        return uuid.UUID(row["id"])
+        return uuid.UUID(str(row["id"]))
+
+    def _build_partido_row(
+        self,
+        p: dict,
+        jornada_uuid: uuid.UUID,
+    ) -> tuple[dict, list[dict]]:
+        """Build a partido dict and inscription dicts without writing to DB.
+
+        Returns (partido_dict, [inscripcion_dict, ...]) for batch upsert.
+        The partido dict is suitable for upsert_batch("partidos", ...).
+        """
+        from dataclasses import asdict as _asdict
+        fmv_id = str(p["id"])
+        es_aplazado = bool(p.get("esAplazado", False))
+        finalizado = bool(p.get("finalizado", False))
+        if es_aplazado:
+            estado = "Aplazado"
+        elif finalizado:
+            estado = "Jugado"
+        else:
+            estado = "Programado"
+
+        fmv_local_id = str(p.get("clubLocalId", ""))
+        fmv_visitante_id = str(p.get("clubVisitanteId", ""))
+        nombre_local = p.get("equipo_local", "")
+        nombre_visitante = p.get("equipo_visitante", "")
+
+        eq_local_uuid = self._resolve_equipo(fmv_local_id, nombre_local)
+        eq_visitante_uuid = self._resolve_equipo(fmv_visitante_id, nombre_visitante)
+        fecha_real = _parse_fecha_hora(p.get("fecha", ""), p.get("hora", ""))
+
+        partido = Partido(
+            jornada_id=jornada_uuid,
+            estado=estado,
+            fuente=FUENTE,
+            equipo_local_id=eq_local_uuid,
+            equipo_visitante_id=eq_visitante_uuid,
+            fecha_real=fecha_real,
+            pabellon=p.get("pabellon") or None,
+            external_id=fmv_id,
+            synced_at=datetime.now(timezone.utc),
+            sets_local=_int(p.get("sets_local")) if estado == "Jugado" else None,
+            sets_visitante=_int(p.get("sets_visitante")) if estado == "Jugado" else None,
+            marcadores=_build_marcadores(p) if estado == "Jugado" else None,
+        )
+
+        grupo_uuid = self._grupo_from_jornada(jornada_uuid)
+        inscripcion_rows: list[dict] = []
+        for eq_uuid in (eq_local_uuid, eq_visitante_uuid):
+            if grupo_uuid and eq_uuid:
+                inscripcion_rows.append({
+                    "id": uuid.uuid4(),
+                    "grupo_id": grupo_uuid,
+                    "equipo_id": eq_uuid,
+                })
+
+        return _asdict(partido), inscripcion_rows
 
     def _resolve_equipo(self, fmv_club_id: str, nombre: str) -> uuid.UUID | None:
         """Resolve (or create) an equipo for the given club/name pair."""
@@ -834,7 +1031,7 @@ class FMVImporter(FederationImporter):
             nombre_comercial=nombre,
         )
         row = self.db.upsert_equipo(equipo)
-        eid = uuid.UUID(row["id"])
+        eid = uuid.UUID(str(row["id"]))
         self.db.upsert_equipo_alias(EquipoAlias(equipo_id=eid, alias=nombre, fuente=FUENTE))
         self._equipo_map[(club_uuid, nombre)] = eid
         return eid
@@ -876,48 +1073,48 @@ class FMVImporter(FederationImporter):
         grupo_rows = self.db._fetch_all("grupos", "id,external_id")
         for r in grupo_rows:
             if r.get("external_id"):
-                self._grupo_map[r["external_id"]] = uuid.UUID(r["id"])
+                self._grupo_map[r["external_id"]] = uuid.UUID(str(r["id"]))
 
         # fases
         fase_rows = self.db._fetch_all("fases", "id,external_id")
         for r in fase_rows:
             if r.get("external_id"):
-                self._fase_map[r["external_id"]] = uuid.UUID(r["id"])
+                self._fase_map[r["external_id"]] = uuid.UUID(str(r["id"]))
 
         # competiciones
         comp_rows = self.db._fetch_all("competiciones", "id,external_id")
         for r in comp_rows:
             if r.get("external_id"):
-                self._comp_map[r["external_id"]] = uuid.UUID(r["id"])
+                self._comp_map[r["external_id"]] = uuid.UUID(str(r["id"]))
 
         # jornadas
         jornada_rows = self.db._fetch_all("jornadas", "id,external_id,grupo_id")
         for r in jornada_rows:
             if r.get("external_id"):
-                j_uuid = uuid.UUID(r["id"])
+                j_uuid = uuid.UUID(str(r["id"]))
                 self._jornada_map[r["external_id"]] = j_uuid
                 if not hasattr(self, "_jornada_grupo_map"):
                     self._jornada_grupo_map: dict[uuid.UUID, uuid.UUID] = {}
-                self._jornada_grupo_map[j_uuid] = uuid.UUID(r["grupo_id"])
+                self._jornada_grupo_map[j_uuid] = uuid.UUID(str(r["grupo_id"]))
 
         # clubs (via clubes.external_id which stores the FMV numeric club ID)
         club_rows = self.db._fetch_all("clubes", "id,external_id")
         for r in club_rows:
             if r.get("external_id"):
-                self._club_map[r["external_id"]] = uuid.UUID(r["id"])
+                self._club_map[r["external_id"]] = uuid.UUID(str(r["id"]))
 
         # equipos
         equipo_rows = self.db._fetch_all("equipos", "id,club_id,nombre_comercial")
         for r in equipo_rows:
-            key = (uuid.UUID(r["club_id"]), r["nombre_comercial"])
-            self._equipo_map[key] = uuid.UUID(r["id"])
+            key = (uuid.UUID(str(r["club_id"])), r["nombre_comercial"])
+            self._equipo_map[key] = uuid.UUID(str(r["id"]))
 
     # ── Categoria lookup ──────────────────────────────────────────────────────
 
     def _load_categoria_map(self) -> dict[tuple[str, str], uuid.UUID]:
         rows = self.db._fetch_all("categorias", "id,nombre,genero")
         return {
-            (r["nombre"].strip().lower(), r["genero"].strip().lower()): uuid.UUID(r["id"])
+            (r["nombre"].strip().lower(), r["genero"].strip().lower()): uuid.UUID(str(r["id"]))
             for r in rows
         }
 

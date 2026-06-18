@@ -10,15 +10,22 @@ Run this sequence after `supabase db reset` or any other operation that wipes th
 
 ## Environment variables
 
-The service role key for local Supabase is fixed across all projects:
+Fixed values for local Supabase:
 
 ```
+# Python importer — direct Postgres connection (port 54322)
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+TEMPORADA=2025/2026
+
+# Next.js app and TypeScript sync
 SUPABASE_URL=http://127.0.0.1:54321
 SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU
 SYNC_SECRET=local-dev-sync-secret
 ```
 
-For production, use the values from `vb-hub/.env.local`.
+For production, `DATABASE_URL` is the session-mode pooler string from the Supabase
+dashboard (Settings → Database → Connection string → Session mode).
+All other production values come from `vb-hub/.env.local`.
 
 ## Step 1 — Populate fmv_* mirror tables
 
@@ -74,6 +81,22 @@ The other sync tiers are for incremental updates during normal operation (not ne
 
 The `season` sync can take several minutes — it fetches every group, jornada, fixture, and standings table from the FMV API. Watch the dev server console for progress.
 
+### Option C — Python bootstrap (live API, no ETL required)
+
+Use this when the fmv_* mirror is unavailable or you want a fully live import.  
+`sync_temporada` now runs as a full bootstrap (~6 700 API calls, ~10–15 min).  
+No ETL or patches are needed afterwards — it writes directly to the canonical schema.
+
+```bash
+cd vb-hub/importers
+
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+TEMPORADA='2025/2026' \
+  python -m fmv.sync temporada
+```
+
+Skip Steps 2–3 entirely when using this option — proceed directly to Step 4 to verify.
+
 ## Step 2 — Run the canonical ETL
 
 Transforms `fmv_*` → canonical schema tables. Run from `vb-hub/importers/`:
@@ -81,8 +104,7 @@ Transforms `fmv_*` → canonical schema tables. Run from `vb-hub/importers/`:
 ```bash
 cd vb-hub/importers
 
-SUPABASE_URL=http://127.0.0.1:54321 \
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU \
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
   python -m fmv.etl
 ```
 
@@ -115,8 +137,7 @@ All four patches are in `vb-hub/importers/fmv/`.
 
 ```bash
 # Quick row-count check
-SUPABASE_URL=http://127.0.0.1:54321 \
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU \
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
   python -c "
 from shared.client import SupabaseClient
 db = SupabaseClient()

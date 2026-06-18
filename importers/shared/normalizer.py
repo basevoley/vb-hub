@@ -98,7 +98,7 @@ class ClubNormalizer:
         if self._all_clubes is None:
             rows = self._client.get_all_clubes()
             self._all_clubes = {
-                uuid.UUID(r["id"]): r["nombre"] for r in rows
+                uuid.UUID(str(r["id"])): r["nombre"] for r in rows
             }
         return self._all_clubes
 

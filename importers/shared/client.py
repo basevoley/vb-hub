@@ -86,7 +86,7 @@ def _build_upsert_sql(
     if do_nothing:
         action = "DO NOTHING"
     else:
-        update_cols = [c for c in columns if c not in conflict_cols]
+        update_cols = [c for c in columns if c not in conflict_cols and c != "id"]
         if update_cols:
             set_sql = ", ".join(f"{c} = EXCLUDED.{c}" for c in update_cols)
             action = f"DO UPDATE SET {set_sql}"
@@ -189,6 +189,9 @@ class SupabaseClient:
 
     def upsert_club(self, obj: Club) -> dict:
         return self._upsert("clubes", obj, ["id"])
+
+    def upsert_club_by_name(self, obj: Club) -> dict:
+        return self._upsert("clubes", obj, ["federacion_id", "nombre"])
 
     def upsert_club_alias(self, obj: ClubAlias) -> dict:
         return self._upsert("club_alias", obj, ["alias", "fuente"])

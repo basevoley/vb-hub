@@ -181,6 +181,13 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams, isLive, 
         </div>
       </div>
 
+      {(fechaDisplay || match.pabellon) && (
+        <div className="mt-2 text-xs text-muted-foreground flex flex-wrap gap-x-3">
+          {fechaDisplay && <span>{fechaDisplay}{horaDisplay && ` · ${horaDisplay}`}</span>}
+          {match.pabellon && <span>{match.pabellon}</span>}
+        </div>
+      )}
+
       {(streams.length > 0 || isLive || statsId || !played) && (
         <div className="mt-2 space-y-2">
           {streams.length > 0 && <StreamCards streams={streams} />}
@@ -280,12 +287,10 @@ export default async function GrupoPage({ params, searchParams }: Props) {
     <div className="container mx-auto px-4 py-8">
       {/* Breadcrumb */}
       <nav className="text-xs text-muted-foreground mb-1 flex flex-wrap gap-1">
-        <Link href="/ligas" className="hover:underline">Ligas</Link>
+        <Link href="/ligas" className="hover:underline">Competiciones federadas</Link>
         {grupoMeta.federacion && <><span>/</span><span>{grupoMeta.federacion}</span></>}
         <span>/</span>
         <span>{grupoMeta.competicion}</span>
-        <span>/</span>
-        <span>{grupoMeta.division}</span>
         {grupoMeta.fase !== 'Grupos' && <><span>/</span><span>{grupoMeta.fase}</span></>}
         {grupoMeta.nombre !== 'Unico' && <><span>/</span><span>{grupoMeta.nombre}</span></>}
       </nav>

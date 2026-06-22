@@ -6,7 +6,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const navItems = [
-  { href: '/ligas',    label: 'Ligas' },
+  { href: '/ligas',    label: 'Competiciones federadas' },
   { href: '/eventos',  label: 'Eventos' },
   { href: '/equipos',  label: 'Equipos' },
   { href: '/partidos', label: 'Partidos' },

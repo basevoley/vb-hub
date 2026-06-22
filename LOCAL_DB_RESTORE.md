@@ -133,6 +133,37 @@ python -m fmv.patch_trim_names
 
 All four patches are in `vb-hub/importers/fmv/`.
 
+## Option D — FVCM bootstrap (optional, standalone)
+
+Scrapes all FVCM competition data into the canonical schema. Independent of FMV — can be run at any point after migrations are applied. Takes ~45 seconds (~42 HTTP requests at 1 req/sec).
+
+```bash
+cd vb-hub/importers
+
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+  python -m fvcm.sync
+```
+
+To import a single competition for testing (e.g. comp 196, group phase):
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+  python -m fvcm.sync 196 1
+```
+
+Verify after import:
+
+```sql
+SELECT COUNT(*) FROM partidos WHERE fuente = 'fvcm';          -- ~500-600
+SELECT COUNT(*) FROM competiciones cp
+  JOIN federaciones f ON f.id = cp.federacion_id
+  WHERE f.codigo = 'FVCM';                                    -- 21
+SELECT COUNT(*) FROM clubes
+  WHERE federacion_id = (SELECT id FROM federaciones WHERE codigo = 'FVCM');  -- ~80-120
+```
+
+The import is fully idempotent — running it twice produces identical row counts.
+
 ## Step 4 — Verify
 
 ```bash

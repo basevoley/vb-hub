@@ -245,9 +245,142 @@ export async function getJornadaProxima(
   return null;
 }
 
+export async function getClasificacionAtJornada(
+  supabase: SupabaseClient,
+  grupoId: string,
+  upToJornadaNumero: number,
+  isFlat2: boolean,
+): Promise<EnrichedClasificacionRow[]> {
+  type PartidoRow = {
+    equipo_local_id: string | null;
+    equipo_visitante_id: string | null;
+    sets_local: number;
+    sets_visitante: number;
+  };
+
+  const { data: jornadasData } = await supabase
+    .from('jornadas')
+    .select('id')
+    .eq('grupo_id', grupoId)
+    .lte('numero', upToJornadaNumero);
+  const jornadaIds = (jornadasData ?? []).map((j: { id: string }) => j.id);
+  if (!jornadaIds.length) return [];
+
+  const { data: partidosData } = await supabase
+    .from('partidos')
+    .select('equipo_local_id, equipo_visitante_id, sets_local, sets_visitante')
+    .in('jornada_id', jornadaIds)
+    .eq('estado', 'Jugado')
+    .not('sets_local', 'is', null)
+    .not('sets_visitante', 'is', null);
+
+  const partidos = (partidosData as PartidoRow[] | null) ?? [];
+  if (!partidos.length) return [];
+
+  interface TeamAcc {
+    equipoId: string;
+    puntos: number;
+    jugados: number;
+    ganados: number;
+    ganados3: number;
+    ganados2: number;
+    perdidos: number;
+    perdidos1: number;
+    perdidos0: number;
+    sets_favor: number;
+    sets_contra: number;
+    posicion: number;
+  }
+
+  const acc = new Map<string, TeamAcc>();
+  const ensure = (id: string): TeamAcc => {
+    if (!acc.has(id)) acc.set(id, {
+      equipoId: id, puntos: 0, jugados: 0,
+      ganados: 0, ganados3: 0, ganados2: 0,
+      perdidos: 0, perdidos1: 0, perdidos0: 0,
+      sets_favor: 0, sets_contra: 0, posicion: 0,
+    });
+    return acc.get(id)!;
+  };
+
+  for (const p of partidos) {
+    if (!p.equipo_local_id || !p.equipo_visitante_id) continue;
+    const home = ensure(p.equipo_local_id);
+    const away = ensure(p.equipo_visitante_id);
+
+    const sL = p.sets_local, sV = p.sets_visitante;
+    const totalSets = sL + sV;
+    const homeWon = sL > sV;
+
+    home.sets_favor += sL; home.sets_contra += sV;
+    away.sets_favor += sV; away.sets_contra += sL;
+    home.jugados++; away.jugados++;
+
+    if (homeWon) {
+      home.ganados++; away.perdidos++;
+      if (isFlat2) {
+        home.puntos += 2; away.puntos += 1;
+      } else if (totalSets < 5) {
+        home.ganados3++; home.puntos += 3; away.perdidos0++;
+      } else {
+        home.ganados2++; home.puntos += 2; away.perdidos1++; away.puntos += 1;
+      }
+    } else {
+      away.ganados++; home.perdidos++;
+      if (isFlat2) {
+        away.puntos += 2; home.puntos += 1;
+      } else if (totalSets < 5) {
+        away.ganados3++; away.puntos += 3; home.perdidos0++;
+      } else {
+        away.ganados2++; away.puntos += 2; home.perdidos1++; home.puntos += 1;
+      }
+    }
+  }
+
+  const sorted = [...acc.values()].sort((a, b) => {
+    if (b.puntos !== a.puntos) return b.puntos - a.puntos;
+    if (b.ganados !== a.ganados) return b.ganados - a.ganados;
+    const ratioA = a.sets_contra === 0 ? a.sets_favor : a.sets_favor / a.sets_contra;
+    const ratioB = b.sets_contra === 0 ? b.sets_favor : b.sets_favor / b.sets_contra;
+    return ratioB - ratioA;
+  });
+  sorted.forEach((r, i) => { r.posicion = i + 1; });
+
+  const equipoIds = sorted.map(r => r.equipoId);
+  const { equipos, clubs } = await fetchEquiposWithClubs(supabase, equipoIds);
+
+  const now = new Date().toISOString();
+  return sorted.map(a => {
+    const equipo = equipos.get(a.equipoId) ?? null;
+    const club = equipo ? clubs.get(equipo.club_id) ?? null : null;
+    return {
+      id: `${grupoId}-${a.equipoId}-${upToJornadaNumero}`,
+      grupo_id: grupoId,
+      equipo_id: a.equipoId,
+      computed_at: now,
+      posicion: a.posicion,
+      puntos: a.puntos,
+      jugados: a.jugados,
+      ganados: a.ganados,
+      ganados3: a.ganados3,
+      ganados2: a.ganados2,
+      perdidos: a.perdidos,
+      perdidos1: a.perdidos1,
+      perdidos0: a.perdidos0,
+      sets_favor: a.sets_favor,
+      sets_contra: a.sets_contra,
+      puntos_favor: 0,
+      puntos_contra: 0,
+      equipo_nombre: equipo?.nombre_comercial ?? '',
+      logo: club ? (club.logo_url ?? club.logo_url_externo) : null,
+      color_local: equipo?.color_local ?? null,
+    };
+  });
+}
+
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-async function fetchEquiposWithClubs(
+export async function fetchEquiposWithClubs(
   supabase: SupabaseClient,
   equipoIds: string[],
 ): Promise<{ equipos: Map<string, Equipo>; clubs: Map<string, Club> }> {

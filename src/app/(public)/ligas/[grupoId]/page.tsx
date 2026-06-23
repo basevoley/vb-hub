@@ -4,9 +4,10 @@ import { notFound } from 'next/navigation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import {
-  getClasificacion, getJornadas,
+  getClasificacion, getClasificacionAtJornada, getJornadas,
   getJornadaActual, getPartidosByJornada,
 } from '@/services/canonical/queries';
+import { STANDARD_CATEGORIES } from '@/services/canonical/categories';
 import type { EnrichedClasificacionRow, EnrichedPartido, Jornada } from '@/services/canonical/types';
 import { cn } from '@/lib/utils';
 import { CreateBroadcastButton } from '@/components/matches/CreateBroadcastButton';
@@ -25,12 +26,13 @@ interface GrupoMeta {
   competicion: string;
   division: string; // fase nombre acts as division in the old model
   federacion: string;
+  categoria: string;
 }
 
 async function getGrupoMeta(supabase: SupabaseClient, grupoId: string): Promise<GrupoMeta | null> {
   const { data } = await supabase
     .from('grupos')
-    .select('nombre, fase:fases(nombre, competicion:competiciones(nombre, federacion:federaciones(nombre)))')
+    .select('nombre, fase:fases(nombre, competicion:competiciones(nombre, categoria:categorias(nombre), federacion:federaciones(nombre)))')
     .eq('id', grupoId)
     .single();
   if (!data) return null;
@@ -40,12 +42,16 @@ async function getGrupoMeta(supabase: SupabaseClient, grupoId: string): Promise<
   const federacion = competicion
     ? (Array.isArray(competicion.federacion) ? competicion.federacion[0] : competicion.federacion)
     : null;
+  const categoria = competicion
+    ? (Array.isArray(competicion.categoria) ? competicion.categoria[0] : competicion.categoria)
+    : null;
   return {
     nombre: data.nombre as string,
     fase: fase.nombre as string,
     division: fase.nombre as string,
     competicion: (competicion?.nombre ?? '') as string,
     federacion: (federacion?.nombre ?? '') as string,
+    categoria: (categoria?.nombre ?? '') as string,
   };
 }
 
@@ -59,7 +65,13 @@ export async function generateMetadata({ params }: Props) {
 
 // ─── Standings ───────────────────────────────────────────────────────────────
 
-function StandingsTable({ rows }: { rows: EnrichedClasificacionRow[] }) {
+function StandingsTable({
+  rows,
+  prevPositionMap,
+}: {
+  rows: EnrichedClasificacionRow[];
+  prevPositionMap?: Map<string, number>;
+}) {
   return (
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full text-sm">
@@ -76,32 +88,44 @@ function StandingsTable({ rows }: { rows: EnrichedClasificacionRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
-            <tr key={row.id} className={cn('border-b last:border-0', i % 2 === 0 ? '' : 'bg-muted/20')}>
-              <td className="px-3 py-2 text-right text-muted-foreground">{row.posicion}</td>
-              <td className="px-3 py-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {row.logo && (
-                    <Image
-                      src={row.logo}
-                      alt={row.equipo_nombre}
-                      width={20}
-                      height={20}
-                      className="object-contain shrink-0"
-                      unoptimized
-                    />
-                  )}
-                  <span className="truncate font-medium">{row.equipo_nombre}</span>
-                </div>
-              </td>
-              <td className="px-3 py-2 text-center font-bold">{row.puntos}</td>
-              <td className="px-3 py-2 text-center text-muted-foreground">{row.jugados}</td>
-              <td className="px-3 py-2 text-center">{row.ganados}</td>
-              <td className="px-3 py-2 text-center">{row.perdidos}</td>
-              <td className="px-3 py-2 text-center hidden sm:table-cell text-muted-foreground">{row.sets_favor}</td>
-              <td className="px-3 py-2 text-center hidden sm:table-cell text-muted-foreground">{row.sets_contra}</td>
-            </tr>
-          ))}
+          {rows.map((row, i) => {
+            const prev = prevPositionMap?.get(row.equipo_id);
+            const indicator = prevPositionMap !== undefined && prev !== undefined && prev !== row.posicion
+              ? prev > row.posicion
+                ? <span className="ml-0.5 text-xs text-green-500">▲</span>
+                : <span className="ml-0.5 text-xs text-red-500">▼</span>
+              : null;
+
+            return (
+              <tr key={row.id} className={cn('border-b last:border-0', i % 2 === 0 ? '' : 'bg-muted/20')}>
+                <td className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
+                  <span>{row.posicion}</span>
+                  {indicator}
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {row.logo && (
+                      <Image
+                        src={row.logo}
+                        alt={row.equipo_nombre}
+                        width={20}
+                        height={20}
+                        className="object-contain shrink-0"
+                        unoptimized
+                      />
+                    )}
+                    <span className="truncate font-medium">{row.equipo_nombre}</span>
+                  </div>
+                </td>
+                <td className="px-3 py-2 text-center font-bold">{row.puntos}</td>
+                <td className="px-3 py-2 text-center text-muted-foreground">{row.jugados}</td>
+                <td className="px-3 py-2 text-center">{row.ganados}</td>
+                <td className="px-3 py-2 text-center">{row.perdidos}</td>
+                <td className="px-3 py-2 text-center hidden sm:table-cell text-muted-foreground">{row.sets_favor}</td>
+                <td className="px-3 py-2 text-center hidden sm:table-cell text-muted-foreground">{row.sets_contra}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -120,6 +144,8 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams, isLive, 
   statsId: string | null;
 }) {
   const played = match.estado === 'Jugado';
+  const postponed = match.estado === 'Aplazado';
+  const suspended = match.estado === 'Suspendido';
   const setsL = match.sets_local ?? 0;
   const setsV = match.sets_visitante ?? 0;
 
@@ -163,6 +189,10 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams, isLive, 
             </span>
           ) : played ? (
             <span className="font-bold tabular-nums">{setsL} – {setsV}</span>
+          ) : postponed ? (
+            <span className="text-xs font-medium text-amber-500">Aplazado</span>
+          ) : suspended ? (
+            <span className="text-xs font-medium text-muted-foreground">Suspendido</span>
           ) : (
             <div className="text-xs text-muted-foreground leading-tight">
               <div>{fechaDisplay}</div>
@@ -188,7 +218,7 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams, isLive, 
         </div>
       )}
 
-      {(streams.length > 0 || isLive || statsId || !played) && (
+      {(streams.length > 0 || isLive || statsId || match.estado === 'Programado') && (
         <div className="mt-2 space-y-2">
           {streams.length > 0 && <StreamCards streams={streams} />}
           <div className="flex items-center justify-end gap-3">
@@ -200,7 +230,7 @@ function MatchCard({ match, grupoId, jornadaId, jornadaNumero, streams, isLive, 
                 Ver estadísticas
               </Link>
             )}
-            {!played && (
+            {match.estado === 'Programado' && (
               <>
                 <Link
                   href={emitirHref}
@@ -232,9 +262,8 @@ export default async function GrupoPage({ params, searchParams }: Props) {
 
   const supabase = await createClient();
 
-  const [grupoMeta, clasificacion, jornadas] = await Promise.all([
+  const [grupoMeta, jornadas] = await Promise.all([
     getGrupoMeta(supabase, grupoId).catch(() => null),
-    getClasificacion(supabase, grupoId).catch(() => []),
     getJornadas(supabase, grupoId).catch(() => []),
   ]);
 
@@ -247,11 +276,31 @@ export default async function GrupoPage({ params, searchParams }: Props) {
     activeJornadaId = actual?.id ?? (jornadas[0]?.id ?? null);
   }
 
-  const partidos: EnrichedPartido[] = activeJornadaId
-    ? await getPartidosByJornada(supabase, activeJornadaId).catch(() => [])
-    : [];
-
   const activeJornada: Jornada | undefined = jornadas.find(j => j.id === activeJornadaId);
+  const latestJornada = jornadas[jornadas.length - 1];
+  const isLatestJornada = !activeJornada || activeJornadaId === latestJornada?.id;
+  const isFlat2 = !STANDARD_CATEGORIES.has(grupoMeta.categoria);
+
+  // Previous jornada: highest numero strictly less than active (handles non-contiguous numbers)
+  const prevJornada = activeJornada
+    ? (jornadas.filter(j => j.numero < activeJornada.numero).at(-1) ?? null)
+    : null;
+
+  const [clasificacion, prevClasificacion, partidos] = await Promise.all([
+    isLatestJornada
+      ? getClasificacion(supabase, grupoId).catch(() => [])
+      : getClasificacionAtJornada(supabase, grupoId, activeJornada!.numero, isFlat2).catch(() => []),
+    prevJornada
+      ? getClasificacionAtJornada(supabase, grupoId, prevJornada.numero, isFlat2).catch(() => [])
+      : Promise.resolve([] as EnrichedClasificacionRow[]),
+    activeJornadaId
+      ? getPartidosByJornada(supabase, activeJornadaId).catch(() => [])
+      : Promise.resolve([] as EnrichedPartido[]),
+  ]);
+
+  const prevPositionMap = new Map<string, number>(
+    prevClasificacion.map(r => [r.equipo_id, r.posicion]),
+  );
 
   // Fetch tracked_fixtures for ALL matches in this jornada via canonical partido_id
   const allPartidoIds = partidos.map(m => m.id);
@@ -302,12 +351,19 @@ export default async function GrupoPage({ params, searchParams }: Props) {
       <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
         {/* Standings */}
         <section>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-            Clasificación
-          </h2>
+          <div className="flex items-baseline gap-3 mb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+              Clasificación
+            </h2>
+            {!isLatestJornada && activeJornada && (
+              <span className="text-xs text-muted-foreground">
+                tras jornada {activeJornada.numero}
+              </span>
+            )}
+          </div>
           {clasificacion.length > 0
-            ? <StandingsTable rows={clasificacion} />
-            : <p className="text-muted-foreground text-sm">Sin datos de clasificación.</p>
+            ? <StandingsTable rows={clasificacion} prevPositionMap={prevPositionMap} />
+            : <p className="text-muted-foreground text-sm">Aún no hay resultados para esta jornada.</p>
           }
         </section>
 

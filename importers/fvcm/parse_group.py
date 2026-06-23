@@ -4,26 +4,51 @@ from datetime import datetime
 
 def parse_calendar(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
+    seen_keys: set[tuple] = set()
     matches = []
     for table in soup.find_all("table", class_="competiciones"):
         caption = table.find("caption")
-        round_name = caption.get_text(strip=True) if caption else "Unknown"
+        base_round = caption.get_text(strip=True) if caption else "Unknown"
+        current_round = base_round
+        sub_jornada = 0
+
         for row in table.find_all("tr"):
-            cells = row.find_all("td")
-            if len(cells) < 5:
+            tds = row.find_all("td")
+            # All-<th> row = sub-header separator in cumulative final-phase tables
+            if not tds and row.find_all("th"):
+                if sub_jornada > 0:
+                    current_round = _advance_round(base_round, sub_jornada)
+                sub_jornada += 1
                 continue
-            teams = cells[1].get_text(strip=True)
+            if len(tds) < 5:
+                continue
+            match_num_str = tds[0].get_text(strip=True)
+            if not match_num_str.isdigit():
+                continue
+            key = (current_round, int(match_num_str))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            teams = tds[1].get_text(strip=True)
             home, away = _split_teams(teams)
             matches.append({
-                "round":        round_name,
-                "match_number": int(cells[0].get_text(strip=True)),
+                "round":        current_round,
+                "match_number": int(match_num_str),
                 "home_team":    home,
                 "away_team":    away,
-                "match_date":   _parse_date(cells[2].get_text(strip=True)),
-                "match_time":   _parse_time(cells[3].get_text(strip=True)),
-                "venue":        cells[4].get_text(strip=True) or None,
+                "match_date":   _parse_date(tds[2].get_text(strip=True)),
+                "match_time":   _parse_time(tds[3].get_text(strip=True)),
+                "venue":        tds[4].get_text(strip=True) or None,
             })
     return matches
+
+
+def _advance_round(base_round: str, offset: int) -> str:
+    import re as _re
+    m = _re.match(r'^(Jornada\s*)(\d+)(.*)$', base_round)
+    if m:
+        return f"{m.group(1)}{int(m.group(2)) + offset}{m.group(3)}"
+    return f"{base_round} ({offset})"
 
 
 def parse_results(html: str) -> tuple[list[dict], list[dict]]:

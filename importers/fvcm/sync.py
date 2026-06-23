@@ -164,8 +164,14 @@ class FVCMImporter(FederationImporter):
             cal = parse_calendar(cal_html)
             standings, res = parse_results(res_html)
         else:
-            cal = parse_final_calendar(cal_html)
-            standings, res = [], parse_final_results(res_html)
+            final_res = parse_final_results(res_html)
+            if final_res:
+                cal = parse_final_calendar(cal_html)
+                standings, res = [], final_res
+            else:
+                # Round-robin final phase: site uses group-phase HTML format
+                cal = parse_calendar(cal_html)
+                standings, res = parse_results(res_html)
 
         matches = self._merge(cal, res)
         inscripcion_ids: set[uuid.UUID] = set()

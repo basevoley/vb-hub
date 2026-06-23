@@ -4,3 +4,4 @@ thefuzz>=0.22.1
 python-Levenshtein>=0.25.0
 httpx>=0.27.0
 beautifulsoup4>=4.12.0
+pytest>=8.0.0

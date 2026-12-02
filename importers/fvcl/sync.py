@@ -626,7 +626,7 @@ class FVCLImporter(FederationImporter):
                                 external_id_override=copa_ext,
                             )
                             fase_uuid = self._upsert_fase(
-                                comp_uuid, "Fase Regular", 1,
+                                comp_uuid, "Eliminatoria", 1,
                                 external_id_override=fase_ext,
                             )
                             grupo_uuid = self._upsert_grupo(fase_uuid, gid, label)
